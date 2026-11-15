@@ -1,0 +1,275 @@
+# 数据表设计
+
+版本：V1.0
+
+## 1. 数据库说明
+
+数据库名称：enterprise_ai_assistant
+
+数据库类型：PostgreSQL
+
+Schema 划分：
+- business：业务数据
+- chat：对话数据
+- langgraph：LangGraph 工作流持久化数据，由 Checkpointer 组件管理
+
+本系统当前设计 14 张自定义数据表，其中 business Schema 包含 12 张，chat Schema 包含 2 张。
+
+## 2. business Schema 数据表设计
+
+### 2.1 users 用户信息表
+
+用途：保存系统用户的基本信息和登录认证信息。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | BIGINT | PK | 用户主键 |
+| username | VARCHAR(50) | NOT NULL、UNIQUE | 登录用户名 |
+| password_hash | VARCHAR(255) | NOT NULL | 密码哈希值 |
+| status | VARCHAR(20) | NOT NULL | 用户状态 |
+| created_at | TIMESTAMP | NOT NULL | 创建时间 |
+| updated_at | TIMESTAMP | NOT NULL | 更新时间 |
+
+### 2.2 roles 角色信息表
+
+用途：保存系统角色信息，用于实现角色权限控制。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | BIGINT | PK | 角色主键 |
+| role_name | VARCHAR(50) | NOT NULL | 角色名称 |
+| role_code | VARCHAR(50) | NOT NULL、UNIQUE | 角色编码 |
+| description | VARCHAR(255) | NULL | 角色描述 |
+
+### 2.3 user_roles 用户角色关联表
+
+用途：建立用户与角色之间的多对多关系。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| user_id | BIGINT | PK、FK | 用户 ID |
+| role_id | BIGINT | PK、FK | 角色 ID |
+
+说明：
+- user_id 关联 business.users.id。
+- role_id 关联 business.roles.id。
+- user_id 和 role_id 组成联合主键。
+
+### 2.4 departments 部门信息表
+
+用途：保存企业部门信息，支持部门层级结构。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | BIGINT | PK | 部门主键 |
+| department_name | VARCHAR(100) | NOT NULL | 部门名称 |
+| parent_id | BIGINT | FK、NULL | 上级部门 ID |
+| created_at | TIMESTAMP | NOT NULL | 创建时间 |
+
+说明：
+- parent_id 关联本表 id。
+- parent_id 为空表示该部门没有上级部门。
+
+### 2.5 employees 员工信息表
+
+用途：保存企业员工的基本资料及其所属部门。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | BIGINT | PK | 员工主键 |
+| user_id | BIGINT | FK、UNIQUE | 对应系统用户 ID |
+| employee_no | VARCHAR(50) | NOT NULL、UNIQUE | 员工编号 |
+| name | VARCHAR(50) | NOT NULL | 员工姓名 |
+| department_id | BIGINT | FK | 所属部门 ID |
+| position | VARCHAR(100) | NULL | 职位 |
+| hire_date | DATE | NULL | 入职日期 |
+| created_at | TIMESTAMP | NOT NULL | 创建时间 |
+
+说明：
+- user_id 关联 business.users.id。
+- department_id 关联 business.departments.id。
+- user_id 唯一，用于实现用户与员工的一对一关系。
+
+### 2.6 leave_balances 年假余额表
+
+用途：保存员工每年的年假总额、已使用天数和剩余天数。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | BIGINT | PK | 主键 |
+| employee_id | BIGINT | FK | 员工 ID |
+| year | INTEGER | NOT NULL | 年度 |
+| total_days | NUMERIC(5,2) | NOT NULL | 年假总天数 |
+| used_days | NUMERIC(5,2) | NOT NULL | 已使用天数 |
+| remaining_days | NUMERIC(5,2) | NOT NULL | 剩余天数 |
+| updated_at | TIMESTAMP | NOT NULL | 更新时间 |
+
+说明：
+- employee_id 关联 business.employees.id。
+- employee_id 和 year 设置联合唯一约束。
+- total_days、used_days、remaining_days 均不得小于 0。
+- 年假余额数据需要在业务更新时保持一致。
+
+### 2.7 leave_applications 请假申请表
+
+用途：保存员工提交的请假申请信息。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | BIGINT | PK | 申请主键 |
+| employee_id | BIGINT | FK | 申请员工 ID |
+| leave_type | VARCHAR(30) | NOT NULL | 请假类型 |
+| start_date | DATE | NOT NULL | 开始日期 |
+| end_date | DATE | NOT NULL | 结束日期 |
+| days | NUMERIC(5,2) | NOT NULL | 请假天数 |
+| reason | TEXT | NULL | 请假原因 |
+| status | VARCHAR(20) | NOT NULL | 申请状态 |
+| created_at | TIMESTAMP | NOT NULL | 创建时间 |
+
+说明：
+- employee_id 关联 business.employees.id。
+- end_date 不得早于 start_date。
+- days 必须大于 0。
+
+### 2.8 leave_approvals 请假审批记录表
+
+用途：保存请假申请的审批过程和审批结果。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | BIGINT | PK | 审批记录主键 |
+| application_id | BIGINT | FK | 请假申请 ID |
+| approver_id | BIGINT | FK | 审批人用户 ID |
+| approval_level | INTEGER | NOT NULL | 审批级别 |
+| result | VARCHAR(20) | NOT NULL | 审批结果 |
+| comment | TEXT | NULL | 审批意见 |
+| created_at | TIMESTAMP | NOT NULL | 审批时间 |
+
+说明：
+- application_id 关联 business.leave_applications.id。
+- approver_id 关联 business.users.id。
+
+### 2.9 reimbursement_applications 报销申请表
+
+用途：保存员工提交的报销申请信息。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | BIGINT | PK | 报销申请主键 |
+| employee_id | BIGINT | FK | 申请员工 ID |
+| reimbursement_type | VARCHAR(50) | NOT NULL | 报销类型 |
+| amount | NUMERIC(10,2) | NOT NULL | 报销金额 |
+| description | TEXT | NULL | 报销说明 |
+| status | VARCHAR(20) | NOT NULL | 申请状态 |
+| created_at | TIMESTAMP | NOT NULL | 创建时间 |
+| updated_at | TIMESTAMP | NOT NULL | 更新时间 |
+
+说明：
+- employee_id 关联 business.employees.id。
+- amount 必须大于 0。
+
+### 2.10 reimbursement_approvals 报销审批记录表
+
+用途：保存报销申请的审批过程和审批结果。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | BIGINT | PK | 审批记录主键 |
+| application_id | BIGINT | FK | 报销申请 ID |
+| approver_id | BIGINT | FK | 审批人用户 ID |
+| approval_level | INTEGER | NOT NULL | 审批级别 |
+| result | VARCHAR(20) | NOT NULL | 审批结果 |
+| comment | TEXT | NULL | 审批意见 |
+| created_at | TIMESTAMP | NOT NULL | 审批时间 |
+
+说明：
+- application_id 关联 business.reimbursement_applications.id。
+- approver_id 关联 business.users.id。
+
+### 2.11 knowledge_bases 知识库信息表
+
+用途：保存系统中的知识库基本信息。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | BIGINT | PK | 知识库主键 |
+| name | VARCHAR(100) | NOT NULL | 知识库名称 |
+| description | TEXT | NULL | 知识库描述 |
+| created_by | BIGINT | FK | 创建者用户 ID |
+| created_at | TIMESTAMP | NOT NULL | 创建时间 |
+
+说明：
+- created_by 关联 business.users.id。
+- 一个用户可以创建多个知识库。
+- 知识库管理权限由系统角色权限控制，当前版本不单独设计知识库授权关联表。
+
+### 2.12 documents 文档信息表
+
+用途：保存上传到知识库的原始文档及处理状态。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | BIGINT | PK | 文档主键 |
+| knowledge_base_id | BIGINT | FK | 所属知识库 ID |
+| filename | VARCHAR(255) | NOT NULL | 原始文件名 |
+| file_path | VARCHAR(500) | NOT NULL | 文件存储路径 |
+| file_type | VARCHAR(30) | NOT NULL | 文件类型 |
+| status | VARCHAR(20) | NOT NULL | 文档处理状态 |
+| chunk_count | INTEGER | NOT NULL | 切分后的文本块数量 |
+| created_at | TIMESTAMP | NOT NULL | 上传时间 |
+
+说明：
+- knowledge_base_id 关联 business.knowledge_bases.id。
+- 文档解析、切分和向量化后，向量数据存储在 Milvus 中。
+- Milvus 中的向量记录通过 document_id 等标识关联本表记录。
+
+## 3. chat Schema 数据表设计
+
+### 3.1 conversations 对话会话表
+
+用途：保存用户创建的对话会话信息。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | BIGINT | PK | 会话主键 |
+| user_id | BIGINT | FK | 所属用户 ID |
+| title | VARCHAR(200) | NULL | 会话标题 |
+| created_at | TIMESTAMP | NOT NULL | 创建时间 |
+| updated_at | TIMESTAMP | NOT NULL | 更新时间 |
+
+说明：
+- user_id 关联 business.users.id。
+- 一个用户可以创建多个会话。
+
+### 3.2 chat_messages 聊天消息表
+
+用途：保存用户与 AI 助手之间的聊天消息。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | BIGINT | PK | 消息主键 |
+| conversation_id | BIGINT | FK | 所属会话 ID |
+| role | VARCHAR(20) | NOT NULL | 消息角色 |
+| content | TEXT | NOT NULL | 消息内容 |
+| created_at | TIMESTAMP | NOT NULL | 创建时间 |
+
+说明：
+- conversation_id 关联 chat.conversations.id。
+- role 用于区分 user、assistant 等消息角色。
+- 一个会话可以包含多条聊天消息。
+
+## 4. LangGraph 工作流持久化
+
+LangGraph Checkpointer 用于保存 Agent 工作流运行状态和执行快照，支持多轮交互及中断恢复。
+
+相关持久化表由所使用的 Checkpointer 组件负责创建和维护，不计入上述 14 张自定义数据表。
+
+## 5. 数据表数量汇总
+
+business Schema：12 张表。
+
+chat Schema：2 张表。
+
+自定义数据表合计：14 张。
+
+langgraph Schema：由 Checkpointer 组件管理，不计入自定义数据表数量。
