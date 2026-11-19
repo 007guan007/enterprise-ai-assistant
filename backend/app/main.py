@@ -1,3 +1,4 @@
+from app.models import User, Role, UserRole, Department, Employee
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
