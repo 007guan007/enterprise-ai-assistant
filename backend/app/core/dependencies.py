@@ -58,3 +58,28 @@ async def get_current_user(
         raise _unauthorized("用户已被禁用")
 
     return user
+
+
+# 允许管理知识库的角色编码：系统管理员和知识库管理员
+KNOWLEDGE_MANAGER_ROLES = {"SYSTEM_ADMIN", "KNOWLEDGE_ADMIN"}
+
+
+async def require_knowledge_admin(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """要求当前用户具备知识库管理权限，否则返回 403。
+
+    知识库的查询对所有登录用户开放，只有增删改接口使用这个依赖。
+    """
+
+    # 实时从数据库查角色，禁用/改角色后无需等 Token 过期即生效
+    roles = await user_repository.get_roles(db, current_user.id)
+
+    if not any(role.role_code in KNOWLEDGE_MANAGER_ROLES for role in roles):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="无权限管理知识库",
+        )
+
+    return current_user
