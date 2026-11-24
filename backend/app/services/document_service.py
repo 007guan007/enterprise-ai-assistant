@@ -1,3 +1,6 @@
+import asyncio
+import logging
+import shutil
 import uuid
 from pathlib import Path
 
@@ -6,9 +9,16 @@ from starlette import status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.document import Document
+from app.rag.embedding import get_embedding_model
+from app.rag.loader import load_document
+from app.rag.milvus_store import ensure_collection
+from app.rag.splitter import split_document
+from app.rag.vector_store import delete_document_vectors, insert_chunks
 from app.repositories.document_repository import document_repository
 from app.repositories.knowledge_base_repository import knowledge_base_repository
 from app.schemas.document import DocumentListResponse, DocumentResponse
+
+logger = logging.getLogger(__name__)
 
 # 允许上传的文件扩展名（需求：PDF、TXT、Markdown）
 ALLOWED_EXTENSIONS = {".pdf", ".txt", ".md"}
@@ -72,6 +82,79 @@ class DocumentService:
             )
 
         return document
+
+    async def process_document(
+        self,
+        db: AsyncSession,
+        document_id: int,
+    ) -> Document:
+        """解析文档 → 切分 → 向量化 → 写入 Milvus，并更新处理状态。
+
+        失败时把状态置为 failed 并抛异常，管理员可以通过重试接口再处理。
+        """
+
+        document = await document_repository.get_by_id(db, document_id)
+        if document is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="文档不存在",
+            )
+
+        # 先标记为处理中并提交，前端轮询时能看到进度
+        document.status = "processing"
+        await db.commit()
+
+        try:
+            # 幂等确保 Milvus 集合存在
+            await asyncio.to_thread(ensure_collection)
+
+            # 解析和切分是本地 CPU / 磁盘操作，直接执行
+            file_path = UPLOAD_DIR / document.file_path
+            pages = load_document(file_path, document.file_type)
+            if not pages:
+                raise ValueError("文档中没有可用的文本内容")
+
+            chunks = split_document(pages, document.file_type)
+            if not chunks:
+                raise ValueError("文档切分后没有生成任何文本块")
+
+            # 向量化是同步 HTTP 调用，放线程池执行，避免阻塞事件循环
+            texts = [chunk["text"] for chunk in chunks]
+            vectors = await asyncio.to_thread(
+                get_embedding_model().embed_documents, texts
+            )
+
+            # 重试时先删掉旧向量，避免重复堆积
+            await asyncio.to_thread(delete_document_vectors, document_id)
+
+            await asyncio.to_thread(
+                insert_chunks,
+                document.id,
+                document.knowledge_base_id,
+                document.filename,
+                chunks,
+                vectors,
+            )
+
+            # 全部成功，记录块数并置为成功状态
+            document.status = "success"
+            document.chunk_count = len(chunks)
+            await db.commit()
+
+            return document
+
+        except Exception as exc:
+            await db.rollback()
+            logger.exception("处理文档 %s 失败", document_id)
+
+            # 记录失败状态，保留文档供管理员重试
+            document.status = "failed"
+            await db.commit()
+
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="文档处理失败，请稍后重试",
+            ) from exc
 
     async def upload_document(
         self,
@@ -153,9 +236,11 @@ class DocumentService:
         db: AsyncSession,
         document_id: int,
     ) -> None:
-        """删除文档：先删数据库记录，成功后再删磁盘文件。
+        """删除文档：先清向量 → 再删数据库记录 → 最后删磁盘文件。
 
-        Milvus 中该文档的向量清理，在向量化功能实现后补充到这里。
+        先清向量是为了防泄漏：知识库还在，若向量残留，
+        检索时仍会命中已删除文档的内容。向量删失败时数据库记录还没动，
+        用户可以直接重试，不会留下"记录没了但内容还能被检索到"的状态。
         """
 
         document = await document_repository.get_by_id(db, document_id)
@@ -168,6 +253,9 @@ class DocumentService:
         # 先记下路径，删除记录后还要用
         file_path = document.file_path
 
+        # 先清向量：失败直接抛出，此时文档记录还在，重试即可，不会泄漏
+        await asyncio.to_thread(delete_document_vectors, document_id)
+
         try:
             await document_repository.delete(db, document)
             await db.commit()
@@ -176,7 +264,7 @@ class DocumentService:
             await db.rollback()
             raise
 
-        # 数据库删成功后再删文件；文件不存在也不报错
+        # 最后删磁盘文件；文件残留只占空间，不影响功能
         self._delete_file(file_path)
 
     def _save_file(
@@ -205,6 +293,17 @@ class DocumentService:
         """删除磁盘上的文件；文件本来就不存在时静默跳过"""
 
         (UPLOAD_DIR / relative_path).unlink(missing_ok=True)
+
+    def delete_knowledge_base_files(self, knowledge_base_id: int) -> None:
+        """删除整个知识库的上传目录（删库时调用）。
+
+        uploads 按知识库ID分目录，整库删除时直接删掉这个目录即可；
+        目录不存在（该库没传过文档）时静默跳过。
+        """
+
+        shutil.rmtree(
+            UPLOAD_DIR / str(knowledge_base_id), ignore_errors=True
+        )
 
 
 document_service = DocumentService()

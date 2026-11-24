@@ -1,10 +1,14 @@
+import asyncio
+
 from fastapi import HTTPException
 from starlette import status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.knowledge_base import KnowledgeBase
 from app.models.user import User
+from app.rag.vector_store import delete_knowledge_base_vectors
 from app.repositories.knowledge_base_repository import knowledge_base_repository
+from app.services.document_service import document_service
 from app.schemas.knowledge_base import (
     KnowledgeBaseCreate,
     KnowledgeBaseListResponse,
@@ -109,7 +113,8 @@ class KnowledgeBaseService:
     ) -> None:
         """删除知识库，其下文档由 ORM 级联删除。
 
-        Milvus 中对应的向量清理在文档模块实现后补充到这里。
+        删库成功后同步清理 Milvus 里属于该库的全部向量，
+        避免文档记录没了、向量还留着被检索出来。
         """
 
         # 用预加载文档的查询，避免异步删除时懒加载报错
@@ -130,6 +135,14 @@ class KnowledgeBaseService:
         except Exception:
             await db.rollback()
             raise
+
+        # 库删成功后再清向量和磁盘文件；都是同步 IO，放线程池避免阻塞事件循环
+        await asyncio.to_thread(
+            delete_knowledge_base_vectors, knowledge_base_id
+        )
+        await asyncio.to_thread(
+            document_service.delete_knowledge_base_files, knowledge_base_id
+        )
 
 
 knowledge_base_service = KnowledgeBaseService()
