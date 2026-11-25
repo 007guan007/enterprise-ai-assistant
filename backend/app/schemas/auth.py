@@ -1,20 +1,18 @@
+from typing import Annotated
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
 class LoginRequest(BaseModel):
     """登录请求参数"""
 
-    username: str = Field(
-        min_length=1,
-        max_length=50,
-        description="登录用户名"
-    )
+    username: Annotated[
+        str, Field(min_length=1, max_length=50, description="登录用户名")
+    ]
 
-    password: str = Field(
-        min_length=1,
-        max_length=128,
-        description="登录密码"
-    )
+    password: Annotated[
+        str, Field(min_length=1, max_length=128, description="登录密码")
+    ]
 
 
 class TokenResponse(BaseModel):

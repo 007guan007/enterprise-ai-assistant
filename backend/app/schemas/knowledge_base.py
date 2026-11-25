@@ -1,16 +1,18 @@
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+# 知识库名称：1-100 字，创建和更新共用同一套约束
+KnowledgeBaseName = Annotated[
+    str, StringConstraints(min_length=1, max_length=100)
+]
 
 
 class KnowledgeBaseCreate(BaseModel):
     """创建知识库时前端提交的数据"""
 
-    name: str = Field(
-        min_length=1,
-        max_length=100,
-        description="知识库名称"
-    )
+    name: KnowledgeBaseName = Field(description="知识库名称")
 
     description: str | None = Field(
         default=None,
@@ -21,10 +23,8 @@ class KnowledgeBaseCreate(BaseModel):
 class KnowledgeBaseUpdate(BaseModel):
     """更新知识库时前端提交的数据，字段可选，只更新传了的字段"""
 
-    name: str | None = Field(
+    name: KnowledgeBaseName | None = Field(
         default=None,
-        min_length=1,
-        max_length=100,
         description="知识库名称"
     )
 

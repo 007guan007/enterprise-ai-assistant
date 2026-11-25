@@ -1,20 +1,18 @@
 
+from typing import Annotated
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
 # 新增员工时，前端需要提交的数据
 class EmployeeCreate(BaseModel):
-    employee_no: str = Field(
-        min_length=1,
-        max_length=50,
-        description="员工编号"
-    )
+    employee_no: Annotated[
+        str, Field(min_length=1, max_length=50, description="员工编号")
+    ]
 
-    name: str = Field(
-        min_length=1,
-        max_length=50,
-        description="员工姓名"
-    )
+    name: Annotated[
+        str, Field(min_length=1, max_length=50, description="员工姓名")
+    ]
 
     department_id: int
 

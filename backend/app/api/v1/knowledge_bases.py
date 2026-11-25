@@ -1,3 +1,5 @@
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,8 +19,8 @@ router = APIRouter(prefix="/knowledge-bases", tags=["知识库管理"])
 
 @router.get("", response_model=KnowledgeBaseListResponse)
 async def list_knowledge_bases(
-    skip: int = Query(0, ge=0, description="跳过条数"),
-    limit: int = Query(20, ge=1, le=100, description="每页条数"),
+    skip: Annotated[int, Query(ge=0, description="跳过条数")] = 0,
+    limit: Annotated[int, Query(ge=1, le=100, description="每页条数")] = 20,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
