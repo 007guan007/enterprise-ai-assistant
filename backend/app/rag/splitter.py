@@ -15,6 +15,10 @@ MARKDOWN_HEADERS = [
     ("###", "h3"),
 ]
 
+# 元数据里可能出现的标题键：从上面派生，写入和读取两端共用，
+# 以后增删标题层级只改 MARKDOWN_HEADERS 一处，读写自动同步
+HEADER_LEVELS = tuple(level for _, level in MARKDOWN_HEADERS)
+
 # 每个文本块的字符数：约一个完整段落，检索粒度与上下文完整性的平衡点
 CHUNK_SIZE = 500
 
