@@ -83,3 +83,23 @@ async def require_knowledge_admin(
         )
 
     return current_user
+
+
+async def require_system_admin(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """要求当前用户是系统管理员，否则返回 403。
+
+    审批请假等管理动作先只开放给 SYSTEM_ADMIN，HR 角色留到角色细化时再拆。
+    """
+
+    roles = await user_repository.get_roles(db, current_user.id)
+
+    if not any(role.role_code == "SYSTEM_ADMIN" for role in roles):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="无权限执行该操作",
+        )
+
+    return current_user
