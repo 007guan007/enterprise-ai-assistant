@@ -27,6 +27,7 @@ INSERT INTO business.roles (role_name, role_code, description)
 VALUES
     ('系统管理员', 'SYSTEM_ADMIN', '管理系统用户、角色和系统配置'),
     ('知识库管理员', 'KNOWLEDGE_ADMIN', '管理知识库和文档'),
+    ('人事专员', 'HR', '审批请假申请和报销申请'),
     ('普通员工', 'EMPLOYEE', '使用智能助手并查询本人业务信息')
 ON CONFLICT (role_code) DO NOTHING;
 
@@ -68,7 +69,7 @@ FROM (VALUES
     ('admin',    'SYSTEM_ADMIN'),
     ('kbadmin',  'KNOWLEDGE_ADMIN'),
     ('zhangsan', 'EMPLOYEE'),
-    ('wangwu',   'EMPLOYEE'),
+    ('wangwu',   'HR'),
     ('zhaoliu',  'EMPLOYEE')
 ) AS v(username, role_code)
 JOIN business.users u ON u.username = v.username
@@ -195,5 +196,21 @@ WHERE u.username = 'kbadmin'
 
 -- documents：不插入虚假文件记录
 -- chat_messages：不伪造 AI 对话记录
+
+-- ------------------------------------------------------------
+-- 12. 角色升级：王五由普通员工调整为人事专员
+--     兼容已初始化过的库（第 5 段是 ON CONFLICT DO NOTHING，
+--     旧库里王五已有的 EMPLOYEE 关联不会被自动替换）
+-- ------------------------------------------------------------
+DELETE FROM business.user_roles
+WHERE user_id = (SELECT id FROM business.users WHERE username = 'wangwu')
+  AND role_id = (SELECT id FROM business.roles WHERE role_code = 'EMPLOYEE');
+
+INSERT INTO business.user_roles (user_id, role_id)
+SELECT u.id, r.id
+FROM business.users u
+JOIN business.roles r ON r.role_code = 'HR'
+WHERE u.username = 'wangwu'
+ON CONFLICT DO NOTHING;
 
 COMMIT;

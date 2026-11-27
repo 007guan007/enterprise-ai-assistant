@@ -91,7 +91,7 @@ async def require_system_admin(
 ) -> User:
     """要求当前用户是系统管理员，否则返回 403。
 
-    审批请假等管理动作先只开放给 SYSTEM_ADMIN，HR 角色留到角色细化时再拆。
+    用于用户管理等只允许系统管理员操作的动作。
     """
 
     roles = await user_repository.get_roles(db, current_user.id)
@@ -100,6 +100,30 @@ async def require_system_admin(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="无权限执行该操作",
+        )
+
+    return current_user
+
+
+# 可审批请假/报销的角色编码：系统管理员和人事专员
+HR_MANAGER_ROLES = {"SYSTEM_ADMIN", "HR"}
+
+
+async def require_hr_or_admin(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """要求当前用户是系统管理员或人事专员，否则返回 403。
+
+    用于请假、报销的待审批列表和审批动作。
+    """
+
+    roles = await user_repository.get_roles(db, current_user.id)
+
+    if not any(role.role_code in HR_MANAGER_ROLES for role in roles):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="无权限审批请假或报销申请",
         )
 
     return current_user

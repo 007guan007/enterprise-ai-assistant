@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import get_current_user, require_system_admin
+from app.core.dependencies import get_current_user, require_hr_or_admin
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.reimbursement import (
@@ -44,9 +44,9 @@ async def get_my_applications(
 @router.get("/pending", response_model=list[ReimbursementApplicationResponse])
 async def get_pending_applications(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_system_admin),
+    current_user: User = Depends(require_hr_or_admin),
 ):
-    """查询待审批的报销申请（仅系统管理员）"""
+    """查询待审批的报销申请（系统管理员或人事专员）"""
 
     return await reimbursement_service.get_pending_applications(db)
 
@@ -59,9 +59,9 @@ async def approve_application(
     application_id: int,
     data: ReimbursementApprovalRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_system_admin),
+    current_user: User = Depends(require_hr_or_admin),
 ):
-    """审批报销申请（仅系统管理员）"""
+    """审批报销申请（系统管理员或人事专员）"""
 
     return await reimbursement_service.approve_application(
         db, current_user, application_id, data

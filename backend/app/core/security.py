@@ -10,6 +10,12 @@ from app.core.config import settings
 password_hasher = PasswordHasher()
 
 
+def hash_password(plain_password: str) -> str:
+    """把明文密码转换为 Argon2id 哈希，供入库使用（明文不落库）"""
+
+    return password_hasher.hash(plain_password)
+
+
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """使用 Argon2id 校验原始密码与数据库哈希是否匹配"""
 
