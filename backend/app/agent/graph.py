@@ -1,0 +1,130 @@
+from langchain_core.messages import HumanMessage, SystemMessage
+from langgraph.graph import END, START, StateGraph
+from langgraph.prebuilt import ToolNode, tools_condition
+
+from app.agent.state import AgentState
+from app.agent.tools.knowledge import build_knowledge_search_tool
+from app.rag.llm import get_chat_model
+
+# 意图分类提示词：只输出一个词，方便解析
+ROUTE_SYSTEM_PROMPT = """你是一个意图分类器。判断用户问题属于哪一类，只输出一个词：
+knowledge：询问企业制度、流程、规定、文档等知识库内容
+chat：其他普通对话、寒暄或与知识库无关的问题
+只输出 knowledge 或 chat，不要输出任何其他内容。"""
+
+# 知识库问答节点的系统提示词：约束工具使用与作答依据
+AGENT_SYSTEM_PROMPT = """你是一个企业智能助手，可以调用知识库检索工具获取企业制度与文档内容。
+
+要求：
+1. 涉及企业制度、流程、规定的问题，先调用 search_knowledge 工具检索，再依据检索结果作答。
+2. 只依据检索结果回答，不要编造；检索结果不足以回答时，直接说明根据现有资料无法回答。
+3. 用简洁、准确的中文回答，引用资料时用 [编号] 标注来源。"""
+
+# 普通对话节点的系统提示词：不允许编造业务数据
+CHAT_SYSTEM_PROMPT = """你是一个企业内部的智能助手，可以友好地进行日常对话。
+
+注意：涉及具体业务数据（如年假余额、请假记录、报销进度）时，
+不要编造数据，应提示用户通过相应业务功能查询。"""
+
+
+def _last_user_text(state: AgentState) -> str:
+    """取最近一条用户消息的文本，供意图分类使用"""
+
+    for message in reversed(state["messages"]):
+        if isinstance(message, HumanMessage):
+            return message.content
+    return ""
+
+
+async def route_intent(state: AgentState) -> dict:
+    """意图路由节点：判断知识库问答还是普通对话"""
+
+    llm = get_chat_model(temperature=0)
+    response = await llm.ainvoke(
+        [
+            SystemMessage(content=ROUTE_SYSTEM_PROMPT),
+            HumanMessage(content=_last_user_text(state)),
+        ]
+    )
+
+    raw = (response.content or "").strip().lower()
+    intent = "knowledge" if "knowledge" in raw else "chat"
+
+    return {"intent": intent}
+
+
+def build_agent_node(tools):
+    """知识库问答节点：绑定工具的大模型。
+
+    模型返回的 AIMessage 可能带 tool_calls，由后面的条件边决定
+    去执行工具还是直接结束；执行完工具后回到本节点继续生成。
+    """
+
+    llm = get_chat_model(temperature=0.2).bind_tools(tools)
+
+    async def agent_node(state: AgentState) -> dict:
+        messages = [
+            SystemMessage(content=AGENT_SYSTEM_PROMPT),
+            *state["messages"],
+        ]
+        response = await llm.ainvoke(messages)
+        return {"messages": [response]}
+
+    return agent_node
+
+
+async def chat_node(state: AgentState) -> dict:
+    """普通对话节点：不绑定工具，直接生成回答"""
+
+    llm = get_chat_model(temperature=0.7)
+    messages = [
+        SystemMessage(content=CHAT_SYSTEM_PROMPT),
+        *state["messages"],
+    ]
+    response = await llm.ainvoke(messages)
+
+    return {"messages": [response]}
+
+
+def route_by_intent(state: AgentState) -> str:
+    """条件边：按意图选择分支节点"""
+
+    return state["intent"]
+
+
+def build_assistant_graph():
+    """构建并编译助手工作流。
+
+    结构：
+        START → route ─(knowledge)→ agent ⇄ tools
+                      └(chat)──────→ chat → END
+        agent 没有工具调用时 → END
+    """
+
+    # 工具内部各自开数据库会话
+    tools = [build_knowledge_search_tool()]
+
+    graph = StateGraph(AgentState)
+
+    graph.add_node("route", route_intent)
+    graph.add_node("agent", build_agent_node(tools))
+    # handle_tool_errors=True：工具抛异常（如知识库不存在）时转成错误消息交回模型，
+    # 由模型向用户解释，而不是让 500/404 直接冒到接口层
+    graph.add_node("tools", ToolNode(tools, handle_tool_errors=True))
+    graph.add_node("chat", chat_node)
+
+    graph.add_edge(START, "route")
+
+    graph.add_conditional_edges(
+        "route",
+        route_by_intent,
+        {"knowledge": "agent", "chat": "chat"},
+    )
+
+    # 有 tool_calls 去 tools，否则结束
+    graph.add_conditional_edges("agent", tools_condition)
+    graph.add_edge("tools", "agent")
+
+    graph.add_edge("chat", END)
+
+    return graph.compile()
