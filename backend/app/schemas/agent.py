@@ -21,11 +21,23 @@ class AssistantChatRequest(BaseModel):
         ),
     ]
 
+    conversation_id: Annotated[
+        int | None,
+        Field(
+            default=None,
+            ge=1,
+            description="可选：继续已有对话时传入会话 ID；不传则自动新建会话",
+        ),
+    ]
+
 
 class AssistantChatResponse(BaseModel):
-    """通用助手响应：最终回答 + 命中的意图 + 知识库出处"""
+    """通用助手响应：最终回答 + 命中的意图 + 会话 ID + 知识库出处"""
 
     answer: str
+
+    # 本轮对话所属的会话 ID：新建或继续的都是这个会话
+    conversation_id: int
 
     # 路由结果：knowledge 表示走了知识库问答，chat 表示普通对话
     intent: str
