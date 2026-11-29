@@ -3,22 +3,28 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
 from app.agent.state import AgentState
+from app.agent.tools.business import business_tools
 from app.agent.tools.knowledge import build_knowledge_search_tool
 from app.rag.llm import get_chat_model
 
 # 意图分类提示词：只输出一个词，方便解析
 ROUTE_SYSTEM_PROMPT = """你是一个意图分类器。判断用户问题属于哪一类，只输出一个词：
 knowledge：询问企业制度、流程、规定、文档等知识库内容
-chat：其他普通对话、寒暄或与知识库无关的问题
-只输出 knowledge 或 chat，不要输出任何其他内容。"""
+business：查询当前用户个人的业务数据，如年假余额、请假记录或审批进度、报销记录或进度
+chat：其他普通对话、寒暄或与知识库、业务数据无关的问题
+只输出 knowledge、business 或 chat 之一，不要输出任何其他内容。"""
 
-# 知识库问答节点的系统提示词：约束工具使用与作答依据
-AGENT_SYSTEM_PROMPT = """你是一个企业智能助手，可以调用知识库检索工具获取企业制度与文档内容。
+# 工具节点系统提示词：知识库问答 + 个人业务数据查询共用
+AGENT_SYSTEM_PROMPT = """你是一个企业智能助手，可以调用两类工具：
+- search_knowledge：检索企业知识库，获取制度、流程、文档内容
+- 业务查询工具：查询当前用户本人的年假余额、请假记录、报销记录
 
 要求：
-1. 涉及企业制度、流程、规定的问题，先调用 search_knowledge 工具检索，再依据检索结果作答。
-2. 只依据检索结果回答，不要编造；检索结果不足以回答时，直接说明根据现有资料无法回答。
-3. 用简洁、准确的中文回答，引用资料时用 [编号] 标注来源。"""
+1. 涉及企业制度、流程、规定的问题，先调用 search_knowledge 检索，再依据检索结果作答，引用时用 [编号] 标注来源。
+2. 涉及个人业务数据（年假、请假、报销）的问题，调用对应的业务查询工具，依据工具返回作答。
+3. 业务工具只能查当前登录用户本人，你无法也不需要指定查他人；工具返回什么就据实回答。
+4. 一个回复里若包含多个问题，可以一次调用多个工具分别查询。
+5. 只依据工具返回的内容回答，不要编造；资料或数据不足时，如实说明无法回答。"""
 
 # 普通对话节点的系统提示词：不允许编造业务数据
 CHAT_SYSTEM_PROMPT = """你是一个企业内部的智能助手，可以友好地进行日常对话。
@@ -37,7 +43,7 @@ def _last_user_text(state: AgentState) -> str:
 
 
 async def route_intent(state: AgentState) -> dict:
-    """意图路由节点：判断知识库问答还是普通对话"""
+    """意图路由节点：判断知识库问答、业务查询还是普通对话"""
 
     llm = get_chat_model(temperature=0)
     response = await llm.ainvoke(
@@ -48,7 +54,12 @@ async def route_intent(state: AgentState) -> dict:
     )
 
     raw = (response.content or "").strip().lower()
-    intent = "knowledge" if "knowledge" in raw else "chat"
+    if "knowledge" in raw:
+        intent = "knowledge"
+    elif "business" in raw:
+        intent = "business"
+    else:
+        intent = "chat"
 
     return {"intent": intent}
 
@@ -96,13 +107,13 @@ def build_assistant_graph():
     """构建并编译助手工作流。
 
     结构：
-        START → route ─(knowledge)→ agent ⇄ tools
-                      └(chat)──────→ chat → END
+        START → route ─(knowledge/business)→ agent ⇄ tools
+                      └(chat)──────────────→ chat → END
         agent 没有工具调用时 → END
     """
 
-    # 工具内部各自开数据库会话
-    tools = [build_knowledge_search_tool()]
+    # 知识库工具 + 业务工具按域组合，共用一个 agent 节点
+    tools = [build_knowledge_search_tool(), *business_tools]
 
     graph = StateGraph(AgentState)
 
@@ -118,7 +129,7 @@ def build_assistant_graph():
     graph.add_conditional_edges(
         "route",
         route_by_intent,
-        {"knowledge": "agent", "chat": "chat"},
+        {"knowledge": "agent", "business": "agent", "chat": "chat"},
     )
 
     # 有 tool_calls 去 tools，否则结束
