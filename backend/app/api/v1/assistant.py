@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user
@@ -8,6 +9,12 @@ from app.schemas.agent import AssistantChatRequest, AssistantChatResponse
 from app.services.assistant_service import assistant_service
 
 router = APIRouter(prefix="/assistant", tags=["智能助手"])
+
+# SSE 响应头：禁用各级缓存/代理缓冲，保证 token 逐字到达前端
+SSE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "X-Accel-Buffering": "no",
+}
 
 
 @router.post("/chat", response_model=AssistantChatResponse)
@@ -20,3 +27,32 @@ async def chat_with_assistant(
 
     # 本轮问答要落库到会话，需要请求级的数据库会话
     return await assistant_service.chat(db, current_user, data)
+
+
+@router.post("/chat/stream")
+async def chat_with_assistant_stream(
+    data: AssistantChatRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """通用智能助手（流式）：以 SSE 逐字返回回答（登录用户可用）。
+
+    事件协议（每帧为 `event: 类型` + `data: JSON`）：
+    - intent：{"intent": "knowledge|business|chat"}，路由结果
+    - status：{"stage": "tool"}，工具执行中，前端可显示"查询中"
+    - token：{"content": "..."}，模型逐字输出，前端按序拼接
+    - sources：{"sources": [...]}，知识库出处（有才发）
+    - done：{"conversation_id": 1}，本轮结束，前端记住会话 ID 以便续聊
+    - error：{"message": "..."}，中途异常
+
+    这里先 await 拿到流：会话归属校验等 404 必须在 HTTP 响应开始前完成，
+    一旦开始流式发送，状态码就改不了了。
+    校验与落库的数据库会话都由 service 自行开启和关闭，接口层不持有连接。
+    """
+
+    stream = await assistant_service.stream_chat(current_user, data)
+
+    return StreamingResponse(
+        stream,
+        media_type="text/event-stream",
+        headers=SSE_HEADERS,
+    )
