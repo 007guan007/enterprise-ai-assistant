@@ -1,4 +1,6 @@
-from langchain_core.messages import HumanMessage, SystemMessage
+from functools import lru_cache
+
+from langchain_core.messages import SystemMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
@@ -7,8 +9,11 @@ from app.agent.tools.business import business_tools
 from app.agent.tools.knowledge import build_knowledge_search_tool
 from app.rag.llm import get_chat_model
 
+# 意图路由最多参考最近 6 条消息（约 3 轮对话），兼顾多轮追问上下文与 token 开销
+ROUTE_HISTORY_LIMIT = 6
+
 # 意图分类提示词：只输出一个词，方便解析
-ROUTE_SYSTEM_PROMPT = """你是一个意图分类器。判断用户问题属于哪一类，只输出一个词：
+ROUTE_SYSTEM_PROMPT = """你是一个意图分类器。请结合历史对话上下文，只判断最新一条用户消息属于哪一类，只输出一个词：
 knowledge：询问企业制度、流程、规定、文档等知识库内容
 business：查询当前用户个人的业务数据，如年假余额、请假记录或审批进度、报销记录或进度
 chat：其他普通对话、寒暄或与知识库、业务数据无关的问题
@@ -33,23 +38,15 @@ CHAT_SYSTEM_PROMPT = """你是一个企业内部的智能助手，可以友好�
 不要编造数据，应提示用户通过相应业务功能查询。"""
 
 
-def _last_user_text(state: AgentState) -> str:
-    """取最近一条用户消息的文本，供意图分类使用"""
-
-    for message in reversed(state["messages"]):
-        if isinstance(message, HumanMessage):
-            return message.content
-    return ""
-
-
 async def route_intent(state: AgentState) -> dict:
-    """意图路由节点：判断知识库问答、业务查询还是普通对话"""
+    """意图路由节点：结合最近对话上下文，判断知识库问答、业务查询还是普通对话"""
 
     llm = get_chat_model(temperature=0)
+    recent_messages = state["messages"][-ROUTE_HISTORY_LIMIT:]
     response = await llm.ainvoke(
         [
             SystemMessage(content=ROUTE_SYSTEM_PROMPT),
-            HumanMessage(content=_last_user_text(state)),
+            *recent_messages,
         ]
     )
 
@@ -103,8 +100,9 @@ def route_by_intent(state: AgentState) -> str:
     return state["intent"]
 
 
+@lru_cache(maxsize=1)
 def build_assistant_graph():
-    """构建并编译助手工作流。
+    """构建并编译助手工作流（无状态图，缓存复用，避免每次请求重复编译）。
 
     结构：
         START → route ─(knowledge/business)→ agent ⇄ tools

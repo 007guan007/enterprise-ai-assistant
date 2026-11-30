@@ -4,7 +4,7 @@ from langchain_openai import ChatOpenAI
 
 from app.core.config import settings
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=8)
 def get_chat_model(temperature: float = 0.7) -> ChatOpenAI:
     """获取 DeepSeek 对话模型实例。
 
