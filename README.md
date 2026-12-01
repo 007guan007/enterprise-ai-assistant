@@ -178,7 +178,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 - [x] 知识库管理与文档解析 / 切分 / Milvus 向量入库 / RAG 问答
 - [x] HR 业务域（年假余额、请假与报销申请审批、用户管理）
 - [x] LangGraph 多工具并行 Agent、多轮会话持久化与 SSE 流式输出
-- [ ] Vue3 + TypeScript + Element Plus 前端应用
+- [x] Vue3 + TypeScript + Element Plus 前端应用（登录鉴权、SSE 流式对话、知识库管理、HR 业务与审批、用户管理）
 - [ ] 自动化测试与 Docker Compose 容器化部署
 
 ---
