@@ -51,7 +51,7 @@ async function handleLogin(): Promise<void> {
     <el-card class="login-card" shadow="hover">
       <div class="login-header">
         <h1>企业智能助手</h1>
-        <p>星云科技 · 智能知识库与业务服务平台</p>
+        <p>企业级智能知识库与业务服务平台</p>
       </div>
 
       <el-form
@@ -101,7 +101,18 @@ async function handleLogin(): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #f0f4f8 0%, #d9e2ec 100%);
+  background:
+    radial-gradient(
+      ellipse 80% 50% at 20% 100%,
+      rgba(166, 213, 255, 0.45) 0%,
+      transparent 65%
+    ),
+    radial-gradient(
+      ellipse 75% 55% at 85% 95%,
+      rgba(186, 222, 255, 0.5) 0%,
+      transparent 65%
+    ),
+    linear-gradient(180deg, #ffffff 0%, #ffffff 42%, #eef5ff 74%, #d6eaff 100%);
   padding: 24px;
 }
 

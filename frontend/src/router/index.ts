@@ -8,6 +8,7 @@ import {
 import MainLayout from '@/layouts/MainLayout.vue'
 import { useUserStore } from '@/stores/user'
 import ChatView from '@/views/ChatView.vue'
+import KnowledgeBaseView from '@/views/KnowledgeBaseView.vue'
 import LoginView from '@/views/LoginView.vue'
 import PlaceholderView from '@/views/PlaceholderView.vue'
 
@@ -41,7 +42,7 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'knowledge-bases',
         name: 'knowledge-bases',
-        component: PlaceholderView,
+        component: KnowledgeBaseView,
         meta: { title: '知识库管理' },
       },
       {

@@ -88,7 +88,6 @@ async function handleLogout(): Promise<void> {
     <el-aside width="220px" class="sidebar">
       <div class="brand">
         <span class="brand-title">企业智能助手</span>
-        <span class="brand-sub">星云科技</span>
       </div>
 
       <el-menu
@@ -169,11 +168,6 @@ async function handleLogout(): Promise<void> {
   line-height: 56px;
 }
 
-.brand-sub {
-  font-size: 12px;
-  color: #94a3b8;
-}
-
 .sidebar-menu {
   border-right: none;
   flex: 1;
@@ -207,7 +201,7 @@ async function handleLogout(): Promise<void> {
 }
 
 .content {
-  background-color: #f8fafc;
+  background: linear-gradient(180deg, #f8fafc 0%, #f1f6fe 68%, #e4f0ff 100%);
   padding: 20px;
   overflow-y: auto;
 }

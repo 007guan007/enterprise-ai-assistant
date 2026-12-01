@@ -381,7 +381,7 @@ onBeforeUnmount(() => {
         <!-- 空对话欢迎引导 -->
         <div v-if="messages.length === 0 && !loadingMessages" class="welcome">
           <el-icon :size="40" color="#3b82f6"><ChatDotSquare /></el-icon>
-          <h2>你好，我是星云企业智能助手</h2>
+          <h2>你好，我是企业智能助手</h2>
           <p>
             可以直接询问公司制度流程（需在上方选择知识库），或查询本人的年假余额、请假与报销进度。
           </p>
@@ -578,7 +578,19 @@ onBeforeUnmount(() => {
   flex: 1;
   overflow-y: auto;
   padding: 20px 24px;
-  background: #f8fafc;
+  /* 参考 Gemini 风格：上半部纯净留白，底部柔和过渡到通透冰蓝 */
+  background:
+    radial-gradient(
+      ellipse 80% 50% at 18% 100%,
+      rgba(166, 213, 255, 0.42) 0%,
+      transparent 65%
+    ),
+    radial-gradient(
+      ellipse 75% 55% at 85% 95%,
+      rgba(186, 222, 255, 0.48) 0%,
+      transparent 65%
+    ),
+    linear-gradient(180deg, #ffffff 0%, #ffffff 48%, #eef5ff 78%, #d8ebff 100%);
 }
 
 .welcome {
@@ -697,8 +709,8 @@ onBeforeUnmount(() => {
 
 .chat-input-bar {
   padding: 14px 20px;
-  border-top: 1px solid #e5e7eb;
-  background: #ffffff;
+  border-top: 1px solid rgba(191, 219, 254, 0.6);
+  background: linear-gradient(180deg, #dceeff 0%, #d1e7ff 100%);
   display: flex;
   gap: 12px;
   align-items: flex-end;
