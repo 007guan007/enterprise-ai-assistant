@@ -7,6 +7,7 @@ import {
 
 import MainLayout from '@/layouts/MainLayout.vue'
 import { useUserStore } from '@/stores/user'
+import ChatView from '@/views/ChatView.vue'
 import LoginView from '@/views/LoginView.vue'
 import PlaceholderView from '@/views/PlaceholderView.vue'
 
@@ -34,7 +35,7 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'chat',
         name: 'chat',
-        component: PlaceholderView,
+        component: ChatView,
         meta: { title: '智能助手' },
       },
       {
