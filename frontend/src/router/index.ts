@@ -7,10 +7,12 @@ import {
 
 import MainLayout from '@/layouts/MainLayout.vue'
 import { useUserStore } from '@/stores/user'
+import ApprovalView from '@/views/ApprovalView.vue'
 import ChatView from '@/views/ChatView.vue'
 import KnowledgeBaseView from '@/views/KnowledgeBaseView.vue'
 import LoginView from '@/views/LoginView.vue'
-import PlaceholderView from '@/views/PlaceholderView.vue'
+import MyHrView from '@/views/MyHrView.vue'
+import UserManageView from '@/views/UserManageView.vue'
 
 // 扩展 Vue Router 的 meta 类型，让 to.meta.title / public / roles 有完整类型提示
 declare module 'vue-router' {
@@ -48,19 +50,19 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'my-hr',
         name: 'my-hr',
-        component: PlaceholderView,
+        component: MyHrView,
         meta: { title: '我的业务' },
       },
       {
         path: 'approvals',
         name: 'approvals',
-        component: PlaceholderView,
+        component: ApprovalView,
         meta: { title: '审批管理', roles: ['SYSTEM_ADMIN', 'HR'] },
       },
       {
         path: 'users',
         name: 'users',
-        component: PlaceholderView,
+        component: UserManageView,
         meta: { title: '用户管理', roles: ['SYSTEM_ADMIN'] },
       },
     ],
