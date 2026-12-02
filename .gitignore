@@ -27,6 +27,7 @@ backend/uploads/
 .DS_Store
 Thumbs.db
 
-# 本地 AI 助手配置
+# 本地 AI 助手配置与私人面试笔记
 GEMINI.md
 .claude/
+docs/04-project/面试高频问题与回答指南.md
