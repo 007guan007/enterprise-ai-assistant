@@ -24,8 +24,8 @@
 ### 分层架构
 
 ```text
-Frontend (Vue3 + TypeScript + Element Plus)   [开发中]
-        │  HTTP REST API / SSE
+Frontend (Vue3 + TypeScript + Element Plus)
+        │  HTTP REST API / SSE (Nginx / Vite Proxy)
         ▼
 Backend (FastAPI Async)
   ├── api/v1/          接口层：参数校验、JWT 鉴权、角色守卫、SSE 响应
@@ -64,8 +64,9 @@ flowchart LR
 | AI 编排 | LangChain + LangGraph | RAG 检索链路、状态图编排、多工具并行调用 |
 | 模型服务 | DeepSeek (`deepseek-flash`) + 阿里云百炼 (`text-embedding-v1`) | OpenAI 兼容协议接入 |
 | 安全认证 | PyJWT + Argon2id (`argon2-cffi`) | 无明文密码、RBAC 角色权限、越权统一 404 |
-| 前端（开发中） | Vue3 + TypeScript + Element Plus | 前后端分离 Web 控制台与流式问答界面 |
-| 部署（规划中） | Docker Compose | 容器化编排 |
+| 前端 | Vue3 + TypeScript + Element Plus | 前后端分离 Web 控制台与流式问答界面 |
+| 部署 | Docker Compose + Nginx | 前端多阶段构建、Nginx 反向代理与容器化编排 |
+| 测试 | pytest + httpx + anyio | 安全、Agent、切分单测与 Mock SSE 协议回归 |
 
 ---
 
@@ -99,9 +100,20 @@ enterprise-ai-assistant/
 │   ├── scripts/                 # 初始化 SQL 与分阶段联调验收脚本
 │   ├── create_tables.py         # 数据库建表脚本
 │   └── requirements.txt         # 后端直接依赖
-├── frontend/                    # Vue3 前端应用（开发中）
-├── docker/                      # Docker Compose 部署配置（规划中）
+├── frontend/                    # Vue3 + TypeScript 前端应用
+│   ├── src/
+│   │   ├── api/                 # 接口契约与 fetch SSE 流式客户端
+│   │   ├── layouts/             # 后台主布局与角色菜单
+│   │   ├── router/              # 路由表与鉴权/角色守卫
+│   │   ├── stores/              # Pinia 用户登录态与权限仓库
+│   │   ├── utils/               # Axios 封装与拦截器
+│   │   └── views/               # 登录、智能助手、知识库、HR 业务与管理页面
+│   └── Dockerfile               # Node 打包 + Nginx 多阶段构建
+├── tests/                       # pytest 自动化回归测试套件
+├── docker/                      # Nginx 反向代理配置（SPA 兜底 + SSE 防缓冲）
 ├── docs/                        # 需求规格、系统架构、数据库设计与工程记录
+├── docker-compose.yml           # 前后端容器编排
+├── pytest.ini                   # pytest 测试配置
 └── .env.example                 # 环境变量模板
 ```
 
@@ -126,34 +138,46 @@ cp .env.example .env
 
 按本机环境编辑 `.env`，填写 PostgreSQL 连接串、JWT 密钥（建议 32 字节以上）、`DEEPSEEK_API_KEY`、`ALIYUN_API_KEY` 及 Milvus 连接信息。
 
-### 2. 安装后端依赖
+### 方式一：Docker Compose 一键启动（推荐）
+
+确认本机（或宿主机）已运行 PostgreSQL 15+ 与 Milvus 2.4+ 并完成建表初始化后，在项目根目录执行：
+
+```bash
+docker compose up -d --build
+```
+
+启动后访问：`http://localhost:8088`（Nginx 统一托管前端静态页面，并将 `/api` 反向代理至后端容器）。
+
+### 方式二：本地前后端开发模式
+
+#### 1. 安装并启动后端
 
 ```bash
 cd backend
 pip install -r requirements.txt
+python create_tables.py   # 首次初始化建表，可选导入 backend/scripts/init_data.sql
+uvicorn app.main:app --host 127.0.0.1 --port 8080 --reload
 ```
 
-### 3. 初始化数据库
-
-确保 PostgreSQL 已创建数据库（默认 `enterprise_ai_assistant`），然后执行建表脚本：
+#### 2. 安装并启动前端
 
 ```bash
-python create_tables.py
-```
-
-如需导入模拟企业数据（测试账号、员工、年假与报销样例），可执行 `backend/scripts/init_data.sql`。
-
-### 4. 启动后端服务
-
-```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+cd frontend
+npm install
+npm run dev
 ```
 
 启动后访问：
-- 健康检查：`http://localhost:8000/health`
-- Swagger 接口文档：`http://localhost:8000/docs`
+- 前端页面：`http://localhost:5173`（Vite 已配置 `/api` 代理转发至本地 `127.0.0.1:8080`）
+- Swagger 接口文档：`http://127.0.0.1:8080/docs`
 
-> 前端（Vue3）启动说明与 Docker Compose 一键部署文档将在对应阶段完成后补充。
+### 运行自动化测试
+
+在项目根目录执行（零外部数据库与大模型费用）：
+
+```bash
+pytest -v
+```
 
 ---
 
@@ -179,7 +203,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 - [x] HR 业务域（年假余额、请假与报销申请审批、用户管理）
 - [x] LangGraph 多工具并行 Agent、多轮会话持久化与 SSE 流式输出
 - [x] Vue3 + TypeScript + Element Plus 前端应用（登录鉴权、SSE 流式对话、知识库管理、HR 业务与审批、用户管理）
-- [ ] 自动化测试与 Docker Compose 容器化部署
+- [x] 自动化测试与 Docker Compose 容器化部署
 
 ---
 
