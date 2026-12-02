@@ -609,10 +609,11 @@ onBeforeUnmount(() => {
 <style scoped>
 .kb-page {
   display: flex;
-  height: calc(100vh - 96px);
+  height: calc(100vh - 100px);
   background: #ffffff;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.04);
   overflow: hidden;
 }
 
@@ -647,22 +648,24 @@ onBeforeUnmount(() => {
 
 .kb-item {
   padding: 12px;
-  border-radius: 8px;
+  border-radius: 10px;
   cursor: pointer;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 6px;
-  transition: background-color 0.15s;
+  border: 1px solid transparent;
+  transition: all 0.16s ease;
 }
 
 .kb-item:hover {
-  background: #e2e8f0;
+  background: #eef2f7;
 }
 
 .kb-item.active {
-  background: #dbeafe;
+  background: #eff6ff;
+  border-color: #bfdbfe;
 }
 
 .kb-item-main {

@@ -48,8 +48,22 @@ async function handleLogin(): Promise<void> {
 
 <template>
   <div class="login-page">
-    <el-card class="login-card" shadow="hover">
+    <el-card class="login-card" shadow="never">
       <div class="login-header">
+        <div class="login-logo">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none">
+            <path
+              d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z"
+              fill="url(#login-spark)"
+            />
+            <defs>
+              <linearGradient id="login-spark" x1="2" y1="2" x2="22" y2="22">
+                <stop stop-color="#3b82f6" />
+                <stop offset="1" stop-color="#6366f1" />
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
         <h1>企业智能助手</h1>
         <p>企业级智能知识库与业务服务平台</p>
       </div>
@@ -117,8 +131,15 @@ async function handleLogin(): Promise<void> {
 }
 
 .login-card {
-  width: 400px;
-  border-radius: 12px;
+  width: 410px;
+  padding: 12px 10px 4px;
+  border-radius: 20px !important;
+  background: rgba(255, 255, 255, 0.88) !important;
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.9) !important;
+  box-shadow:
+    0 20px 45px rgba(37, 99, 235, 0.08),
+    0 4px 12px rgba(15, 23, 42, 0.04) !important;
 }
 
 .login-header {
@@ -126,21 +147,38 @@ async function handleLogin(): Promise<void> {
   margin-bottom: 28px;
 }
 
+.login-logo {
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #eff6ff 0%, #e0e7ff 100%);
+  border: 1px solid rgba(59, 130, 246, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .login-header h1 {
   margin: 0 0 8px;
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 600;
-  color: #1f2937;
+  color: #0f172a;
+  letter-spacing: -0.02em;
 }
 
 .login-header p {
   margin: 0;
   font-size: 13px;
-  color: #6b7280;
+  color: #64748b;
 }
 
 .login-btn {
   width: 100%;
-  margin-top: 4px;
+  margin-top: 6px;
+  height: 42px;
+  font-size: 15px;
+  font-weight: 500;
+  border-radius: 10px;
 }
 </style>

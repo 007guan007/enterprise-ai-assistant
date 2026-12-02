@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import {
-  ChatDotSquare,
   Plus,
   Position,
   VideoPause,
@@ -378,93 +377,136 @@ onBeforeUnmount(() => {
         v-loading="loadingMessages"
         class="message-list"
       >
-        <!-- 空对话欢迎引导 -->
-        <div v-if="messages.length === 0 && !loadingMessages" class="welcome">
-          <el-icon :size="40" color="#3b82f6"><ChatDotSquare /></el-icon>
-          <h2>你好，我是企业智能助手</h2>
-          <p>
-            可以直接询问公司制度流程（需在上方选择知识库），或查询本人的年假余额、请假与报销进度。
-          </p>
-          <div class="quick-prompts">
-            <el-button
-              v-for="prompt in QUICK_PROMPTS"
-              :key="prompt"
-              plain
-              round
-              @click="handleSend(prompt)"
-            >
-              {{ prompt }}
-            </el-button>
+        <div class="message-container">
+          <!-- 空对话欢迎引导 -->
+          <div v-if="messages.length === 0 && !loadingMessages" class="welcome">
+            <div class="welcome-spark">
+              <svg viewBox="0 0 24 24" width="30" height="30" fill="none">
+                <path
+                  d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z"
+                  fill="url(#welcome-grad)"
+                />
+                <defs>
+                  <linearGradient id="welcome-grad" x1="2" y1="2" x2="22" y2="22">
+                    <stop stop-color="#2563eb" />
+                    <stop offset="0.5" stop-color="#4f46e5" />
+                    <stop offset="1" stop-color="#06b6d4" />
+                  </linearGradient>
+                </defs>
+              </svg>
+            </div>
+            <h2>你好，有什么可以帮你？</h2>
+            <p>
+              可直接询问公司制度流程（在上方关联知识库），或查询本人的年假余额、请假与报销进度
+            </p>
+            <div class="quick-prompts">
+              <button
+                v-for="prompt in QUICK_PROMPTS"
+                :key="prompt"
+                type="button"
+                class="prompt-card"
+                @click="handleSend(prompt)"
+              >
+                <span class="prompt-card-text">{{ prompt }}</span>
+                <span class="prompt-card-arrow">→</span>
+              </button>
+            </div>
           </div>
-        </div>
 
-        <!-- 气泡消息列表 -->
-        <div
-          v-for="msg in messages"
-          :key="msg.id"
-          class="message-row"
-          :class="msg.role"
-        >
-          <div class="bubble">
-            <div v-if="msg.statusText" class="status-hint">
-              {{ msg.statusText }}
+          <!-- 气泡消息列表 -->
+          <div
+            v-for="msg in messages"
+            :key="msg.id"
+            class="message-row"
+            :class="msg.role"
+          >
+            <div v-if="msg.role === 'assistant'" class="assistant-avatar">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
+                <path
+                  d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z"
+                  fill="url(#avatar-grad)"
+                />
+                <defs>
+                  <linearGradient id="avatar-grad" x1="2" y1="2" x2="22" y2="22">
+                    <stop stop-color="#2563eb" />
+                    <stop offset="1" stop-color="#6366f1" />
+                  </linearGradient>
+                </defs>
+              </svg>
             </div>
 
-            <div class="bubble-content">
-              {{ msg.content }}<span v-if="msg.streaming" class="cursor">▍</span>
-            </div>
+            <div class="bubble">
+              <div v-if="msg.statusText" class="status-hint">
+                <span class="pulse-dot" />
+                <span>{{ msg.statusText }}</span>
+              </div>
 
-            <!-- 知识库引用出处（有来源时才展示） -->
-            <el-collapse
-              v-if="msg.sources && msg.sources.length > 0"
-              class="sources-collapse"
-            >
-              <el-collapse-item :title="`参考来源（${msg.sources.length} 条）`">
-                <div
-                  v-for="(src, index) in msg.sources"
-                  :key="`${src.doc_id}-${index}`"
-                  class="source-item"
-                >
-                  <div class="source-meta">
-                    [{{ index + 1 }}] {{ formatSourceTitle(src) }}
+              <div class="bubble-content">
+                {{ msg.content }}<span v-if="msg.streaming" class="cursor">▍</span>
+              </div>
+
+              <!-- 知识库引用出处（有来源时才展示） -->
+              <el-collapse
+                v-if="msg.sources && msg.sources.length > 0"
+                class="sources-collapse"
+              >
+                <el-collapse-item :title="`参考来源（${msg.sources.length} 条）`">
+                  <div
+                    v-for="(src, index) in msg.sources"
+                    :key="`${src.doc_id}-${index}`"
+                    class="source-item"
+                  >
+                    <div class="source-meta">
+                      [{{ index + 1 }}] {{ formatSourceTitle(src) }}
+                    </div>
+                    <div class="source-text">{{ src.text }}</div>
                   </div>
-                  <div class="source-text">{{ src.text }}</div>
-                </div>
-              </el-collapse-item>
-            </el-collapse>
+                </el-collapse-item>
+              </el-collapse>
+            </div>
           </div>
         </div>
       </div>
 
-      <!-- 底部输入栏 -->
+      <!-- 底部输入栏：悬浮圆角输入卡片 -->
       <footer class="chat-input-bar">
-        <el-input
-          v-model="inputText"
-          type="textarea"
-          :rows="2"
-          resize="none"
-          placeholder="输入问题，按 Enter 发送，Shift + Enter 换行..."
-          :disabled="sending"
-          @keydown="handleKeydown"
-        />
-        <div class="input-actions">
-          <el-button
-            v-if="sending"
-            type="warning"
-            :icon="VideoPause"
-            @click="handleStop"
-          >
-            停止
-          </el-button>
-          <el-button
-            v-else
-            type="primary"
-            :icon="Position"
-            :disabled="!inputText.trim()"
-            @click="handleSend()"
-          >
-            发送
-          </el-button>
+        <div class="composer-card">
+          <el-input
+            v-model="inputText"
+            type="textarea"
+            :autosize="{ minRows: 2, maxRows: 5 }"
+            resize="none"
+            placeholder="输入问题，例如：我还剩几天年假，申请年假有什么规定？"
+            :disabled="sending"
+            class="composer-input"
+            @keydown="handleKeydown"
+          />
+          <div class="composer-footer">
+            <span class="composer-hint">Enter 发送 · Shift + Enter 换行</span>
+            <div class="input-actions">
+              <el-button
+                v-if="sending"
+                type="warning"
+                round
+                size="small"
+                :icon="VideoPause"
+                @click="handleStop"
+              >
+                停止生成
+              </el-button>
+              <el-button
+                v-else
+                type="primary"
+                round
+                size="small"
+                :icon="Position"
+                :disabled="!inputText.trim()"
+                @click="handleSend()"
+              >
+                发送
+              </el-button>
+            </div>
+          </div>
         </div>
       </footer>
     </section>
@@ -474,16 +516,17 @@ onBeforeUnmount(() => {
 <style scoped>
 .chat-page {
   display: flex;
-  height: calc(100vh - 96px);
+  height: calc(100vh - 100px);
   background: #ffffff;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.04);
   overflow: hidden;
 }
 
 .history-panel {
-  width: 260px;
-  border-right: 1px solid #e5e7eb;
+  width: 264px;
+  border-right: 1px solid #e2e8f0;
   display: flex;
   flex-direction: column;
   background: #f8fafc;
@@ -491,33 +534,38 @@ onBeforeUnmount(() => {
 
 .history-header {
   padding: 14px;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid #e2e8f0;
 }
 
 .new-chat-btn {
   width: 100%;
+  height: 38px;
+  border-radius: 10px;
+  font-weight: 500;
 }
 
 .history-list {
   flex: 1;
   overflow-y: auto;
-  padding: 8px;
+  padding: 10px;
 }
 
 .history-item {
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: 10px;
   cursor: pointer;
   margin-bottom: 4px;
-  transition: background-color 0.15s;
+  transition: all 0.16s ease;
+  border: 1px solid transparent;
 }
 
 .history-item:hover {
-  background-color: #e2e8f0;
+  background-color: #eef2f7;
 }
 
 .history-item.active {
-  background-color: #dbeafe;
+  background-color: #eff6ff;
+  border-color: #bfdbfe;
   color: #1d4ed8;
 }
 
@@ -545,40 +593,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   min-width: 0;
-}
-
-.chat-toolbar {
-  height: 54px;
-  padding: 0 20px;
-  border-bottom: 1px solid #e5e7eb;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.toolbar-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.toolbar-label {
-  font-size: 13px;
-  color: #475569;
-  white-space: nowrap;
-}
-
-.toolbar-tip {
-  font-size: 12px;
-  color: #94a3b8;
-}
-
-.message-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 20px 24px;
-  /* 参考 Gemini 风格：上半部纯净留白，底部柔和过渡到通透冰蓝 */
+  /* 整块右侧画布共用同一层渐变，消除输入区上方的背景断层 */
   background:
     radial-gradient(
       ellipse 80% 50% at 18% 100%,
@@ -593,35 +608,135 @@ onBeforeUnmount(() => {
     linear-gradient(180deg, #ffffff 0%, #ffffff 48%, #eef5ff 78%, #d8ebff 100%);
 }
 
+.chat-toolbar {
+  height: 56px;
+  padding: 0 24px;
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toolbar-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: #475569;
+  white-space: nowrap;
+}
+
+.toolbar-tip {
+  font-size: 12px;
+  color: #64748b;
+  background: #f1f5f9;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.message-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px;
+  background: transparent;
+}
+
+.message-container {
+  max-width: 820px;
+  margin: 0 auto;
+}
+
 .welcome {
-  max-width: 600px;
-  margin: 64px auto 0;
+  max-width: 680px;
+  margin: 56px auto 0;
   text-align: center;
 }
 
+.welcome-spark {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 18px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #eff6ff 0%, #e0e7ff 100%);
+  border: 1px solid rgba(59, 130, 246, 0.18);
+  box-shadow: 0 8px 24px rgba(37, 99, 235, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .welcome h2 {
-  margin: 14px 0 8px;
-  font-size: 20px;
-  color: #1f2937;
+  margin: 0 0 10px;
+  font-size: 24px;
+  font-weight: 600;
+  color: #0f172a;
+  letter-spacing: -0.02em;
 }
 
 .welcome p {
-  margin: 0 0 24px;
-  font-size: 13px;
-  color: #6b7280;
+  margin: 0 0 28px;
+  font-size: 14px;
+  color: #64748b;
   line-height: 1.6;
 }
 
 .quick-prompts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  text-align: left;
+}
+
+.prompt-card {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 16px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #334155;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+  transition: all 0.2s ease;
+}
+
+.prompt-card:hover {
+  background: #ffffff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.08);
+}
+
+.prompt-card-arrow {
+  color: #94a3b8;
+  font-size: 14px;
+  flex-shrink: 0;
+  transition: transform 0.2s ease;
+}
+
+.prompt-card:hover .prompt-card-arrow {
+  color: #2563eb;
+  transform: translateX(3px);
 }
 
 .message-row {
   display: flex;
-  margin-bottom: 16px;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 20px;
 }
 
 .message-row.user {
@@ -632,32 +747,74 @@ onBeforeUnmount(() => {
   justify-content: flex-start;
 }
 
+.assistant-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #eff6ff 0%, #e0e7ff 100%);
+  border: 1px solid rgba(59, 130, 246, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
 .bubble {
   max-width: 78%;
-  padding: 12px 16px;
-  border-radius: 12px;
+  padding: 13px 17px;
+  border-radius: 16px;
   font-size: 14px;
-  line-height: 1.65;
+  line-height: 1.7;
   word-break: break-word;
 }
 
 .message-row.user .bubble {
-  background: #2563eb;
+  background: linear-gradient(135deg, #2563eb 0%, #3b82f6 100%);
   color: #ffffff;
   border-bottom-right-radius: 4px;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
 }
 
 .message-row.assistant .bubble {
-  background: #ffffff;
-  color: #1f2937;
-  border: 1px solid #e5e7eb;
-  border-bottom-left-radius: 4px;
+  background: rgba(255, 255, 255, 0.95);
+  color: #1e293b;
+  border: 1px solid #e2e8f0;
+  border-top-left-radius: 4px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
 }
 
 .status-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-size: 12px;
+  font-weight: 500;
   color: #2563eb;
-  margin-bottom: 6px;
+  background: #eff6ff;
+  padding: 4px 10px;
+  border-radius: 999px;
+  margin-bottom: 8px;
+}
+
+.pulse-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #2563eb;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
 }
 
 .bubble-content {
@@ -683,9 +840,10 @@ onBeforeUnmount(() => {
 }
 
 .source-item {
-  padding: 8px 10px;
+  padding: 10px 12px;
   background: #f8fafc;
-  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
   margin-bottom: 8px;
 }
 
@@ -704,16 +862,51 @@ onBeforeUnmount(() => {
   font-size: 12px;
   color: #475569;
   white-space: pre-wrap;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .chat-input-bar {
-  padding: 14px 20px;
-  border-top: 1px solid rgba(191, 219, 254, 0.6);
-  background: linear-gradient(180deg, #dceeff 0%, #d1e7ff 100%);
+  padding: 12px 24px 18px;
+  background: transparent;
+}
+
+.composer-card {
+  max-width: 820px;
+  margin: 0 auto;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(147, 197, 253, 0.65);
+  border-radius: 18px;
+  padding: 10px 14px 10px;
+  box-shadow: 0 8px 24px rgba(37, 99, 235, 0.08);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.composer-card:focus-within {
+  border-color: #3b82f6;
+  box-shadow: 0 10px 28px rgba(37, 99, 235, 0.14);
+}
+
+.composer-input :deep(.el-textarea__inner) {
+  border: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 4px 2px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.composer-footer {
   display: flex;
-  gap: 12px;
-  align-items: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.composer-hint {
+  font-size: 11px;
+  color: #94a3b8;
 }
 
 .input-actions {

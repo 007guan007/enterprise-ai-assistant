@@ -4,6 +4,17 @@
   box-sizing: border-box;
 }
 
+:root {
+  --eaa-primary: #2563eb;
+  --eaa-primary-soft: #eff6ff;
+  --eaa-border: #e5e7eb;
+  --eaa-text-main: #0f172a;
+  --eaa-text-muted: #64748b;
+  --eaa-radius-lg: 14px;
+  --eaa-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.02);
+  --eaa-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.06), 0 2px 6px rgba(15, 23, 42, 0.03);
+}
+
 html,
 body,
 #app {
@@ -13,7 +24,136 @@ body,
   font-family:
     'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, BlinkMacSystemFont,
     'Segoe UI', Roboto, sans-serif;
-  color: #1f2937;
+  color: var(--eaa-text-main);
   background-color: #f8fafc;
   -webkit-font-smoothing: antialiased;
+}
+
+/* 统一后台卡片、表格与弹窗的精致度 */
+.el-card {
+  border-radius: var(--eaa-radius-lg) !important;
+  border: 1px solid var(--eaa-border) !important;
+  box-shadow: var(--eaa-shadow-sm) !important;
+}
+
+.el-table th.el-table__cell {
+  background-color: #f8fafc !important;
+  color: #475569 !important;
+  font-weight: 600 !important;
+}
+
+.el-dialog {
+  border-radius: 18px !important;
+  overflow: hidden;
+  padding: 0 !important;
+  border: 1px solid var(--eaa-border) !important;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.16) !important;
+}
+
+.el-dialog__header {
+  padding: 18px 24px 14px !important;
+  margin-right: 0 !important;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.el-dialog__title {
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  color: var(--eaa-text-main) !important;
+}
+
+.el-dialog__body {
+  padding: 20px 24px !important;
+}
+
+.el-dialog__footer {
+  padding: 14px 24px 18px !important;
+  background: #f8fafc;
+  border-top: 1px solid #f1f5f9;
+}
+
+/* 弹窗与确认框背后的轻柔毛玻璃遮罩 */
+.el-overlay {
+  backdrop-filter: blur(4px);
+  background-color: rgba(15, 23, 42, 0.32) !important;
+}
+
+/* 统一升级确认弹窗（退出登录、删除确认、审批意见输入等） */
+.el-message-box {
+  width: 420px !important;
+  max-width: calc(100vw - 32px) !important;
+  padding: 22px 24px 20px !important;
+  border-radius: 18px !important;
+  border: 1px solid var(--eaa-border) !important;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.16) !important;
+}
+
+.el-message-box__header {
+  padding: 0 0 12px !important;
+}
+
+.el-message-box__title {
+  font-size: 17px !important;
+  font-weight: 600 !important;
+  color: var(--eaa-text-main) !important;
+}
+
+.el-message-box__content {
+  padding: 4px 0 8px !important;
+  font-size: 14px !important;
+  line-height: 1.65 !important;
+  color: #475569 !important;
+}
+
+.el-message-box__status {
+  font-size: 22px !important;
+}
+
+.el-message-box__btns {
+  padding-top: 16px !important;
+  gap: 8px;
+}
+
+.el-message-box__btns .el-button,
+.el-dialog__footer .el-button {
+  border-radius: 10px !important;
+  padding: 8px 18px !important;
+  font-weight: 500;
+}
+
+/* 右侧抽屉（知识库问答测试）圆角与内边距统一 */
+.el-drawer {
+  border-top-left-radius: 18px;
+  border-bottom-left-radius: 18px;
+}
+
+.el-drawer__header {
+  padding: 18px 24px !important;
+  margin-bottom: 0 !important;
+  border-bottom: 1px solid #f1f5f9;
+  font-weight: 600;
+  color: var(--eaa-text-main);
+}
+
+.el-drawer__body {
+  padding: 20px 24px !important;
+}
+
+/* 细窄柔和的自定义滚动条，去掉浏览器默认粗滚动条 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.45);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.7);
 }

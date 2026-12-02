@@ -514,13 +514,19 @@ onMounted(() => {
 }
 
 .metric {
-  padding: 16px 20px;
-  background: #f8fafc;
+  padding: 18px 22px;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
   border: 1px solid #e2e8f0;
-  border-radius: 10px;
+  border-radius: 12px;
   display: flex;
   flex-direction: column;
   gap: 6px;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.metric:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.05);
 }
 
 .metric-label {

@@ -85,16 +85,24 @@ async function handleLogout(): Promise<void> {
 
 <template>
   <el-container class="main-layout">
-    <el-aside width="220px" class="sidebar">
+    <el-aside width="228px" class="sidebar">
       <div class="brand">
+        <div class="brand-badge">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
+            <path
+              d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z"
+              fill="#60a5fa"
+            />
+          </svg>
+        </div>
         <span class="brand-title">企业智能助手</span>
       </div>
 
       <el-menu
         :default-active="route.path"
         router
-        background-color="#0f172a"
-        text-color="#cbd5e1"
+        background-color="transparent"
+        text-color="#94a3b8"
         active-text-color="#ffffff"
         class="sidebar-menu"
       >
@@ -118,11 +126,17 @@ async function handleLogout(): Promise<void> {
             v-for="role in userStore.userInfo?.roles ?? []"
             :key="role.role_code"
             size="small"
-            effect="plain"
+            effect="light"
+            round
           >
             {{ role.role_name }}
           </el-tag>
-          <span class="username">{{ userStore.userInfo?.username }}</span>
+          <div class="user-pill">
+            <span class="user-avatar">
+              {{ (userStore.userInfo?.username || 'U').slice(0, 1).toUpperCase() }}
+            </span>
+            <span class="username">{{ userStore.userInfo?.username }}</span>
+          </div>
           <el-button
             type="danger"
             link
@@ -147,35 +161,71 @@ async function handleLogout(): Promise<void> {
 }
 
 .sidebar {
-  background-color: #0f172a;
+  background: linear-gradient(180deg, #0f172a 0%, #111c33 100%);
   display: flex;
   flex-direction: column;
+  border-right: 1px solid #1e293b;
 }
 
 .brand {
-  height: 56px;
-  padding: 0 20px;
+  height: 60px;
+  padding: 0 18px;
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  border-bottom: 1px solid #1e293b;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
   color: #f8fafc;
 }
 
+.brand-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(59, 130, 246, 0.16);
+  border: 1px solid rgba(96, 165, 250, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .brand-title {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
-  line-height: 56px;
+  letter-spacing: 0.01em;
 }
 
 .sidebar-menu {
   border-right: none;
   flex: 1;
+  padding: 12px 10px;
+}
+
+.sidebar-menu :deep(.el-menu-item) {
+  height: 42px;
+  line-height: 42px;
+  border-radius: 10px;
+  margin-bottom: 4px;
+  font-size: 14px;
+  transition: all 0.18s ease;
+}
+
+.sidebar-menu :deep(.el-menu-item:hover) {
+  background-color: rgba(255, 255, 255, 0.06) !important;
+  color: #f8fafc !important;
+}
+
+.sidebar-menu :deep(.el-menu-item.is-active) {
+  background: linear-gradient(90deg, rgba(37, 99, 235, 0.28) 0%, rgba(59, 130, 246, 0.16) 100%) !important;
+  color: #ffffff !important;
+  font-weight: 500;
+  box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.28);
 }
 
 .topbar {
-  height: 56px;
-  background-color: #ffffff;
+  height: 60px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(12px);
   border-bottom: 1px solid #e5e7eb;
   display: flex;
   align-items: center;
@@ -186,18 +236,41 @@ async function handleLogout(): Promise<void> {
 .topbar-title {
   font-size: 16px;
   font-weight: 600;
-  color: #1f2937;
+  color: #0f172a;
 }
 
 .topbar-user {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+}
+
+.user-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px 4px 4px;
+  background: #f1f5f9;
+  border-radius: 999px;
+}
+
+.user-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .username {
-  font-size: 14px;
-  color: #374151;
+  font-size: 13px;
+  font-weight: 500;
+  color: #334155;
 }
 
 .content {
