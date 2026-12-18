@@ -96,3 +96,29 @@ def search_chunks(
 
     # results 是“每个查询向量一组命中”，这里只查了一个问题，取第一组
     return results[0] if results else []
+
+
+def list_knowledge_base_chunks(
+    knowledge_base_id: int,
+    limit: int = 2000,
+) -> list[dict]:
+    """拉取指定知识库的全部文本块（不拉 1536 维向量），供应用层 BM25 关键词检索使用。
+
+    按 knowledge_base_id 隔离，避免跨库检索；limit 设上限防止单库异常过大拖垮内存。
+    """
+
+    client = get_milvus_client()
+
+    return client.query(
+        collection_name=settings.MILVUS_COLLECTION,
+        filter=f"knowledge_base_id == {knowledge_base_id}",
+        output_fields=[
+            "id",
+            "text",
+            "doc_id",
+            "knowledge_base_id",
+            "chunk_index",
+            "metadata",
+        ],
+        limit=limit,
+    )

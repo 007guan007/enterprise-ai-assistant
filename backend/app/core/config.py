@@ -25,10 +25,20 @@ class Settings(BaseSettings):
     DEEPSEEK_API_KEY: str = ""
     DEEPSEEK_BASE_URL: str = "https://api.deepseek.com"
     DEEPSEEK_MODEL: str = "deepseek-flash"
-    # 阿里云百炼：负责把文本转成向量（Embedding）
+    # 阿里云百炼：负责把文本转成向量（Embedding）与重排（Rerank）
     ALIYUN_API_KEY: str = ""
     ALIYUN_BASE_URL: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
     EMBEDDING_MODEL: str = "text-embedding-v1"
+
+    # RAG 混合检索与 Rerank 精排配置（支持开关切换，便于离线评测对比优化前后效果）
+    ENABLE_HYBRID_SEARCH: bool = True
+    HYBRID_RECALL_K: int = 15
+    ENABLE_RERANK: bool = True
+    RERANK_MODEL: str = "gte-rerank-v2"
+    RERANK_API_URL: str = (
+        "https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank"
+    )
+    RERANK_SCORE_THRESHOLD: float = 0.18
 
     # Milvus 向量库配置（共享实例，仅使用项目专属 Database 与 Collection）
     MILVUS_HOST: str = "localhost"

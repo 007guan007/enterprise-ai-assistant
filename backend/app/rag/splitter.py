@@ -1,6 +1,14 @@
+import re
+
 from langchain_text_splitters import (
     MarkdownHeaderTextSplitter,
     RecursiveCharacterTextSplitter,
+)
+
+# 中文制度文档常见章节/小节边界（行首“一、”“二、”或“1.1 ”“1.2 ”），
+# 优先按语义小节切开，避免把不同主题和表格硬凑进同一个 500 字块中造成主题稀释
+_SECTION_BOUNDARY = re.compile(
+    r"\n(?=(?:[一二三四五六七八九十]+、|\d+\.\d+\s))"
 )
 
 # 中文友好的分隔符，优先级从高到低：
@@ -43,26 +51,37 @@ def split_document(pages: list[dict], file_type: str) -> list[dict]:
 
 
 def _split_recursive(pages: list[dict]) -> list[dict]:
-    """递归字符切分：通用策略，PDF/TXT 都适用"""
+    """章节感知 + 递归字符切分：PDF/TXT 适用。
+
+    先按中文制度常见章节/小节边界（如“一、”“1.2 ”）分节，
+    单节不超过 CHUNK_SIZE 时完整保留（防止表格被拦腰切碎或主题稀释），
+    超长小节再交给递归切分器按中文标点细分。
+    """
 
     splitter = _build_recursive_splitter()
     chunks: list[dict] = []
 
     # 逐页处理，这样每个块都能记住来源页码
     for page in pages:
-        for piece in splitter.split_text(page["text"]):
-            text = piece.strip()
-            if not text:
+        sections = _SECTION_BOUNDARY.split(page["text"])
+        for section in sections:
+            section_text = section.strip()
+            if not section_text:
                 continue
 
-            chunks.append(
-                {
-                    "text": text,
-                    "page": page.get("page"),
-                    "chunk_index": len(chunks),  # 全局递增序号，从 0 开始
-                    "headers": {},
-                }
-            )
+            for piece in splitter.split_text(section_text):
+                text = piece.strip()
+                if not text:
+                    continue
+
+                chunks.append(
+                    {
+                        "text": text,
+                        "page": page.get("page"),
+                        "chunk_index": len(chunks),  # 全局递增序号，从 0 开始
+                        "headers": {},
+                    }
+                )
 
     return chunks
 
