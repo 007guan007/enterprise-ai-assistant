@@ -1,8 +1,10 @@
 import json
+import uuid
 from collections.abc import AsyncIterator
 
 from fastapi import HTTPException
 from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.types import Command
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
@@ -13,13 +15,42 @@ from app.models.conversation import Conversation
 from app.models.user import User
 from app.repositories.chat_message_repository import chat_message_repository
 from app.repositories.conversation_repository import conversation_repository
-from app.schemas.agent import AssistantChatRequest, AssistantChatResponse
+from app.schemas.agent import (
+    AssistantChatRequest,
+    AssistantChatResponse,
+    AssistantResumeRequest,
+)
 
 # 会话标题取首条用户消息的前若干字符，作为列表里的简短标识
 TITLE_MAX_LENGTH = 50
 
 
 class AssistantService:
+
+    def _new_thread_id(self, user_id: int) -> str:
+        """生成绑定当前用户的 Checkpointer 线程 ID（含用户前缀，用于恢复时防越权）"""
+
+        return f"u{user_id}_{uuid.uuid4().hex}"
+
+    def _thread_config(self, thread_id: str) -> dict:
+        """构造 LangGraph Checkpointer 所需的运行时配置"""
+
+        return {"configurable": {"thread_id": thread_id}}
+
+    def _extract_interrupt(self, snapshot) -> dict | None:
+        """从图状态快照中提取挂起的中断载荷；无中断返回 None"""
+
+        interrupts = getattr(snapshot, "interrupts", None) or ()
+        if not interrupts:
+            tasks = getattr(snapshot, "tasks", None) or ()
+            interrupts = tuple(
+                item for task in tasks for item in getattr(task, "interrupts", ())
+            )
+        if not interrupts:
+            return None
+
+        raw = getattr(interrupts[0], "value", interrupts[0])
+        return raw if isinstance(raw, dict) else {"summary": str(raw)}
 
     def _to_lc_message(self, message: ChatMessage) -> HumanMessage | AIMessage:
         """把库里的历史消息还原成 LangChain 消息，供多轮上下文使用"""
@@ -32,18 +63,18 @@ class AssistantService:
         self,
         db: AsyncSession,
         current_user: User,
-        data: AssistantChatRequest,
+        conversation_id: int | None,
     ) -> tuple[Conversation | None, list[ChatMessage]]:
         """继续已有对话时校验归属并取历史；新建对话则返回空上下文。
 
         会话不存在或不属于当前用户统一 404，不暴露「存在但无权」。
         """
 
-        if data.conversation_id is None:
+        if conversation_id is None:
             return None, []
 
         conversation = await conversation_repository.get_by_id_for_user(
-            db, data.conversation_id, current_user.id
+            db, conversation_id, current_user.id
         )
         if conversation is None:
             raise HTTPException(
@@ -87,10 +118,13 @@ class AssistantService:
         """非流式对话：带历史上下文走图，再把本轮的问答落库"""
 
         graph = build_assistant_graph()
-        conversation, history = await self._load_context(db, current_user, data)
+        conversation, history = await self._load_context(
+            db, current_user, data.conversation_id
+        )
         initial_state = self._build_initial_state(current_user, data, history)
+        config = self._thread_config(self._new_thread_id(current_user.id))
 
-        result = await graph.ainvoke(initial_state)
+        result = await graph.ainvoke(initial_state, config=config)
 
         # 图正常结束时，最后一条一定是模型的最终回答（不再带工具调用）
         answer = result["messages"][-1].content
@@ -156,28 +190,75 @@ class AssistantService:
 
         async with AsyncSessionFactory() as db:
             conversation, history = await self._load_context(
-                db, current_user, data
+                db, current_user, data.conversation_id
             )
 
-        # 只带 ID 进生成器：会话对象随校验会话关闭已脱离，没必要再传
         conversation_id = conversation.id if conversation else None
+        initial_state = self._build_initial_state(current_user, data, history)
+        thread_id = self._new_thread_id(current_user.id)
+
         return self._stream_events(
-            current_user, data, conversation_id, history
+            current_user=current_user,
+            user_message=data.message,
+            conversation_id=conversation_id,
+            thread_id=thread_id,
+            graph_input=initial_state,
+            is_resume=False,
+        )
+
+    async def resume_chat(
+        self,
+        current_user: User,
+        data: AssistantResumeRequest,
+    ) -> AsyncIterator[str]:
+        """人工确认后恢复挂起图的流式入口（开流前完成越权与状态有效性校验）。"""
+
+        # 1. 线程归属校验：防止用户 A 使用用户 B 的 thread_id 替人点确认
+        if not data.thread_id.startswith(f"u{current_user.id}_"):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="待确认的操作不存在",
+            )
+
+        # 2. 若带了 conversation_id，校验会话归属
+        if data.conversation_id is not None:
+            async with AsyncSessionFactory() as db:
+                await self._load_context(db, current_user, data.conversation_id)
+
+        # 3. 确认 Checkpointer 中确实存在未处理的挂起中断（防重复提交或无效 thread_id）
+        graph = build_assistant_graph()
+        snapshot = await graph.aget_state(self._thread_config(data.thread_id))
+        if self._extract_interrupt(snapshot) is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="待确认的操作不存在或已处理",
+            )
+
+        return self._stream_events(
+            current_user=current_user,
+            user_message=data.message,
+            conversation_id=data.conversation_id,
+            thread_id=data.thread_id,
+            graph_input=Command(resume={"approved": data.approved}),
+            is_resume=True,
         )
 
     async def _stream_events(
         self,
+        *,
         current_user: User,
-        data: AssistantChatRequest,
+        user_message: str,
         conversation_id: int | None,
-        history: list[ChatMessage],
+        thread_id: str,
+        graph_input: dict | Command,
+        is_resume: bool,
     ) -> AsyncIterator[str]:
-        """跑图并逐帧产出 SSE 事件，完成后才落库"""
+        """跑图（首次或恢复）并逐帧产出 SSE 事件；触发中断时暂不落库，完整结束才落库"""
 
         graph = build_assistant_graph()
-        initial_state = self._build_initial_state(current_user, data, history)
+        config = self._thread_config(thread_id)
 
-        intent_sent = False
+        intent_sent = is_resume
         tool_status_sent = False
         final_state: dict = {}
 
@@ -185,7 +266,9 @@ class AssistantService:
             # values：每一步的完整状态（拿 intent、最终回答、sources）
             # messages：模型逐 token 输出（转发给前端显示，按节点过滤）
             async for mode, payload in graph.astream(
-                initial_state, stream_mode=["values", "messages"]
+                graph_input,
+                config=config,
+                stream_mode=["values", "messages"],
             ):
                 if mode == "values":
                     final_state = payload
@@ -215,13 +298,27 @@ class AssistantService:
 
                 yield self._sse_event("token", {"content": chunk.content})
 
+            # 检查图是否因写操作 interrupt() 暂停：若是，推确认卡片并暂不落库
+            snapshot = await graph.aget_state(config)
+            interrupt_payload = self._extract_interrupt(snapshot)
+            if interrupt_payload is not None:
+                yield self._sse_event(
+                    "interrupt",
+                    {
+                        "thread_id": thread_id,
+                        "conversation_id": conversation_id,
+                        **interrupt_payload,
+                    },
+                )
+                return
+
             # 图正常结束后以最终 state 为准：token 只负责展示，
             # 落库用完整回答，避免流式丢包导致存下半截
             answer = final_state["messages"][-1].content
-            sources = final_state["sources"]
+            sources = final_state.get("sources", [])
 
             conversation_id = await self._persist_turn(
-                current_user, data, conversation_id, answer
+                current_user, user_message, conversation_id, answer
             )
 
             if sources:
@@ -239,7 +336,7 @@ class AssistantService:
     async def _persist_turn(
         self,
         current_user: User,
-        data: AssistantChatRequest,
+        user_message: str,
         conversation_id: int | None,
         answer: str,
     ) -> int:
@@ -256,7 +353,7 @@ class AssistantService:
                         db,
                         Conversation(
                             user_id=current_user.id,
-                            title=data.message[:TITLE_MAX_LENGTH],
+                            title=user_message[:TITLE_MAX_LENGTH],
                         ),
                     )
                 else:
@@ -268,7 +365,7 @@ class AssistantService:
                     ChatMessage(
                         conversation_id=conversation.id,
                         role="user",
-                        content=data.message,
+                        content=user_message,
                     ),
                 )
                 await chat_message_repository.create(

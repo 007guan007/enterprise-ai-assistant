@@ -1,9 +1,11 @@
+from datetime import date
 from functools import lru_cache
 
 from langchain_core.messages import SystemMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
+from app.agent.checkpointer import get_checkpointer
 from app.agent.state import AgentState
 from app.agent.tools.business import business_tools
 from app.agent.tools.knowledge import build_knowledge_search_tool
@@ -15,21 +17,23 @@ ROUTE_HISTORY_LIMIT = 6
 # 意图分类提示词：只输出一个词，方便解析
 ROUTE_SYSTEM_PROMPT = """你是一个意图分类器。请结合历史对话上下文，只判断最新一条用户消息属于哪一类，只输出一个词：
 knowledge：询问企业制度、流程、规定、文档等知识库内容
-business：查询当前用户个人的业务数据，如年假余额、请假记录或审批进度、报销记录或进度
+business：查询当前用户个人的业务数据（年假余额、请假记录或审批进度、报销记录或进度），或帮当前用户提交请假申请
 chat：其他普通对话、寒暄或与知识库、业务数据无关的问题
 只输出 knowledge、business 或 chat 之一，不要输出任何其他内容。"""
 
-# 工具节点系统提示词：知识库问答 + 个人业务数据查询共用
-AGENT_SYSTEM_PROMPT = """你是一个企业智能助手，可以调用两类工具：
+# 工具节点系统提示词：知识库问答 + 个人业务查询与受控请假提交共用
+AGENT_SYSTEM_PROMPT = """你是一个企业智能助手，可以调用以下工具：
 - search_knowledge：检索企业知识库，获取制度、流程、文档内容
 - 业务查询工具：查询当前用户本人的年假余额、请假记录、报销记录
+- submit_leave_application：为当前用户本人提交请假申请（落库前系统会自动弹窗请用户本人确认）
 
 要求：
 1. 涉及企业制度、流程、规定的问题，先调用 search_knowledge 检索，再依据检索结果作答，引用时用 [编号] 标注来源。
 2. 涉及个人业务数据（年假、请假、报销）的问题，调用对应的业务查询工具，依据工具返回作答。
-3. 业务工具只能查当前登录用户本人，你无法也不需要指定查他人；工具返回什么就据实回答。
-4. 一个回复里若包含多个问题，可以一次调用多个工具分别查询。
-5. 只依据工具返回的内容回答，不要编造；资料或数据不足时，如实说明无法回答。"""
+3. 当用户明确要求提交请假申请时，确认请假类型和具体起止日期后再调用 submit_leave_application；若缺少日期或类型，先向用户追问清楚，不要自行猜测日期。
+4. 业务工具只能操作当前登录用户本人，你无法也不需要指定他人；工具返回什么就据实回答。
+5. 一个回复里若包含多个问题，可以一次调用多个工具分别查询。
+6. 只依据工具返回的内容回答，不要编造；资料或数据不足时，如实说明无法回答。"""
 
 # 普通对话节点的系统提示词：不允许编造业务数据
 CHAT_SYSTEM_PROMPT = """你是一个企业内部的智能助手，可以友好地进行日常对话。
@@ -71,8 +75,12 @@ def build_agent_node(tools):
     llm = get_chat_model(temperature=0.2).bind_tools(tools)
 
     async def agent_node(state: AgentState) -> dict:
+        # 动态注入当天日期，方便模型把“明天/下周一”准确换算成 YYYY-MM-DD
+        system_prompt = (
+            f"{AGENT_SYSTEM_PROMPT}\n\n当前日期：{date.today().isoformat()}"
+        )
         messages = [
-            SystemMessage(content=AGENT_SYSTEM_PROMPT),
+            SystemMessage(content=system_prompt),
             *state["messages"],
         ]
         response = await llm.ainvoke(messages)
@@ -128,7 +136,7 @@ def build_assistant_graph():
         "route",
         route_by_intent,
         {"knowledge": "agent", "business": "agent", "chat": "chat"},
-    )
+     )
 
     # 有 tool_calls 去 tools，否则结束
     graph.add_conditional_edges("agent", tools_condition)
@@ -136,4 +144,4 @@ def build_assistant_graph():
 
     graph.add_edge("chat", END)
 
-    return graph.compile()
+    return graph.compile(checkpointer=get_checkpointer())

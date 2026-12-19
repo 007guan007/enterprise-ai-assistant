@@ -11,13 +11,15 @@ import {
   getConversationDetailApi,
   listConversationsApi,
   listKnowledgeBasesApi,
+  resumeAssistantChat,
   streamAssistantChat,
   type ConversationItem,
+  type InterruptPayload,
   type KnowledgeBaseOption,
   type SearchSourceItem,
 } from '@/api/assistant'
 
-/** 前端展示用的消息模型：在后端 role/content 基础上扩展流式状态与引用来源 */
+/** 前端展示用的消息模型：在后端 role/content 基础上扩展流式状态、引用来源与人工确认卡片 */
 interface DisplayMessage {
   id: string
   role: 'user' | 'assistant'
@@ -25,6 +27,9 @@ interface DisplayMessage {
   statusText?: string
   sources?: SearchSourceItem[]
   streaming?: boolean
+  interrupt?: InterruptPayload
+  interruptState?: 'pending' | 'submitting' | 'approved' | 'rejected'
+  originUserMessage?: string
 }
 
 const PAGE_SIZE = 20
@@ -39,6 +44,7 @@ const INTENT_LABELS: Record<string, string> = {
 // 欢迎页快捷提问示例
 const QUICK_PROMPTS = [
   '帮我查一下我今年还剩多少天年假？',
+  '帮我请 2026-12-22 到 2026-12-23 的年假，事由回家探亲',
   '查询我最近的请假记录和报销进度',
   '公司请假与年假申请有什么规定？',
 ]
@@ -231,6 +237,15 @@ async function handleSend(presetText?: string): Promise<void> {
           activeMsg.content += content
           void scrollToBottom()
         },
+        onInterrupt(payload) {
+          // 写操作触发人工确认挂起：在气泡内渲染确认卡片，等待用户点击确认或取消
+          activeMsg.statusText = ''
+          activeMsg.streaming = false
+          activeMsg.interrupt = payload
+          activeMsg.interruptState = 'pending'
+          activeMsg.originUserMessage = text
+          void scrollToBottom()
+        },
         onSources(sources) {
           activeMsg.sources = sources
           void scrollToBottom()
@@ -253,7 +268,7 @@ async function handleSend(presetText?: string): Promise<void> {
     // 主动点停止触发的 AbortError 不按异常报错处理
     if (err instanceof DOMException && err.name === 'AbortError') {
       activeMsg.statusText = ''
-      if (!activeMsg.content) {
+      if (!activeMsg.content && !activeMsg.interrupt) {
         activeMsg.content = '（已停止生成）'
       }
     } else {
@@ -267,12 +282,81 @@ async function handleSend(presetText?: string): Promise<void> {
     sending.value = false
     abortController = null
 
-    // 如果中途出错且未吐出任何内容，移除空占位并把问题还原回输入框方便重试
-    if (receivedError && !activeMsg.content) {
+    // 如果中途出错且未吐出任何内容或确认卡片，移除空占位并把问题还原回输入框方便重试
+    if (receivedError && !activeMsg.content && !activeMsg.interrupt) {
       messages.value.pop()
       messages.value.pop()
       inputText.value = text
     }
+  }
+}
+
+/** 用户点击确认卡片的「确认提交 / 取消」：调用恢复接口继续流式输出 */
+async function handleResumeDecision(
+  msg: DisplayMessage,
+  approved: boolean,
+): Promise<void> {
+  if (!msg.interrupt || msg.interruptState !== 'pending' || sending.value) {
+    return
+  }
+
+  msg.interruptState = 'submitting'
+  msg.streaming = true
+  msg.statusText = approved ? '正在提交请假申请...' : '正在取消申请...'
+  sending.value = true
+  abortController = new AbortController()
+
+  let succeeded = false
+  try {
+    await resumeAssistantChat(
+      {
+        thread_id: msg.interrupt.thread_id,
+        approved,
+        message: msg.originUserMessage || msg.interrupt.summary,
+        conversation_id:
+          msg.interrupt.conversation_id ?? currentConversationId.value,
+      },
+      {
+        onStatus() {
+          msg.statusText = approved ? '正在写入业务系统...' : '正在处理取消...'
+        },
+        onToken(content) {
+          msg.statusText = ''
+          msg.content += content
+          void scrollToBottom()
+        },
+        onSources(sources) {
+          msg.sources = sources
+          void scrollToBottom()
+        },
+        onDone(conversationId) {
+          succeeded = true
+          currentConversationId.value = conversationId
+          msg.interruptState = approved ? 'approved' : 'rejected'
+          msg.statusText = ''
+          msg.streaming = false
+          void refreshConversations()
+        },
+        onError(message) {
+          ElMessage.error(message)
+        },
+      },
+      abortController.signal,
+    )
+  } catch (err) {
+    if (!(err instanceof DOMException && err.name === 'AbortError')) {
+      const errText =
+        err instanceof Error ? err.message : '操作恢复失败，请稍后重试'
+      ElMessage.error(errText)
+    }
+  } finally {
+    msg.streaming = false
+    msg.statusText = ''
+    if (!succeeded && msg.interruptState === 'submitting') {
+      msg.interruptState = 'pending'
+    }
+    sending.value = false
+    abortController = null
   }
 }
 
@@ -441,8 +525,74 @@ onBeforeUnmount(() => {
                 <span>{{ msg.statusText }}</span>
               </div>
 
-              <div class="bubble-content">
+              <div v-if="msg.content || msg.streaming" class="bubble-content">
                 {{ msg.content }}<span v-if="msg.streaming" class="cursor">▍</span>
+              </div>
+
+              <!-- 写操作人工确认卡片（LangGraph interrupt Human-in-the-Loop） -->
+              <div v-if="msg.interrupt" class="interrupt-card">
+                <div class="interrupt-header">
+                  <span class="interrupt-title">{{ msg.interrupt.title }}</span>
+                  <el-tag
+                    v-if="msg.interruptState === 'approved'"
+                    type="success"
+                    size="small"
+                  >
+                    已确认提交
+                  </el-tag>
+                  <el-tag
+                    v-else-if="msg.interruptState === 'rejected'"
+                    type="info"
+                    size="small"
+                  >
+                    已取消
+                  </el-tag>
+                  <el-tag v-else type="warning" size="small">待你确认</el-tag>
+                </div>
+
+                <div class="interrupt-details">
+                  <div class="interrupt-row">
+                    <span class="interrupt-label">请假类型</span>
+                    <span>{{ msg.interrupt.payload.leave_type_label || '-' }}</span>
+                  </div>
+                  <div class="interrupt-row">
+                    <span class="interrupt-label">请假日期</span>
+                    <span>
+                      {{ msg.interrupt.payload.start_date }} 至
+                      {{ msg.interrupt.payload.end_date }}
+                      （共 {{ msg.interrupt.payload.days }} 天）
+                    </span>
+                  </div>
+                  <div class="interrupt-row">
+                    <span class="interrupt-label">请假事由</span>
+                    <span>{{ msg.interrupt.payload.reason || '未填写' }}</span>
+                  </div>
+                </div>
+
+                <div
+                  v-if="
+                    msg.interruptState === 'pending' ||
+                    msg.interruptState === 'submitting'
+                  "
+                  class="interrupt-actions"
+                >
+                  <el-button
+                    type="primary"
+                    size="small"
+                    :loading="msg.interruptState === 'submitting'"
+                    :disabled="sending"
+                    @click="handleResumeDecision(msg, true)"
+                  >
+                    确认提交
+                  </el-button>
+                  <el-button
+                    size="small"
+                    :disabled="sending"
+                    @click="handleResumeDecision(msg, false)"
+                  >
+                    取消
+                  </el-button>
+                </div>
               </div>
 
               <!-- 知识库引用出处（有来源时才展示） -->
@@ -912,5 +1062,53 @@ onBeforeUnmount(() => {
 .input-actions {
   display: flex;
   align-items: center;
+}
+
+.interrupt-card {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #dbeafe;
+}
+
+.interrupt-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.interrupt-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1e3a8a;
+}
+
+.interrupt-details {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: #334155;
+}
+
+.interrupt-row {
+  display: flex;
+  gap: 10px;
+}
+
+.interrupt-label {
+  width: 60px;
+  flex-shrink: 0;
+  color: #64748b;
+}
+
+.interrupt-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #e2e8f0;
 }
 </style>

@@ -14,7 +14,8 @@
 - **LangGraph 智能体工作流**：
   - 结合最近多轮对话上下文的意图路由（`knowledge` / `business` / `chat`）；
   - 知识库工具与业务工具按域拆分、单节点聚合，支持一轮并行调用多个工具处理跨数据源综合问答；
-  - 通过 `InjectedState` 由后端注入可信 `user_id` 与 `knowledge_base_id`（对模型隐藏），从根源防止越权查询他人数据。
+  - 通过 `InjectedState` 由后端注入可信 `user_id` 与 `knowledge_base_id`（对模型隐藏），从根源防止越权查询他人数据；
+  - 支持对话式受控写操作（提交请假），基于 `AsyncPostgresSaver` 与 `interrupt()` / `Command(resume)` 实现 Human-in-the-Loop 人工确认卡片闭环。
 - **多轮会话与 SSE 流式输出**：会话与消息持久化至 PostgreSQL，支持历史列表分页与续聊；基于 LangGraph 双流模式实现逐字 SSE 推送（`intent` → `status` → `token` → `sources` → `done`）。
 
 ---
@@ -192,7 +193,7 @@ pytest -v
 | 知识库与文档 | `/knowledge-bases`、`/documents`、`/search` | 知识库 CRUD、文档上传解析入库、语义检索 |
 | 无状态 RAG | `POST /knowledge-bases/{id}/chat` | 单轮知识库问答（返回答案与来源） |
 | HR 业务域 | `/leave-balances`、`/leave-applications`、`/reimbursements`、`/users` | 年假、请假/报销申请与审批、用户角色管理 |
-| 智能助手 | `POST /assistant/chat`、`POST /assistant/chat/stream` | 多轮 Agent 对话（非流式 / SSE 流式） |
+| 智能助手 | `POST /assistant/chat`、`POST /assistant/chat/stream`、`POST /assistant/chat/resume` | 多轮 Agent 对话（非流式 / SSE 流式 / 人工确认恢复） |
 | 历史会话 | `GET /conversations`、`GET /conversations/{id}` | 会话列表分页、消息详情查询 |
 
 ---

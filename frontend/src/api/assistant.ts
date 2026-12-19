@@ -55,11 +55,37 @@ export interface AssistantStreamRequest {
   conversation_id?: number | null
 }
 
+/** 人工确认（HITL）恢复请求体，对齐后端 schemas/agent.py::AssistantResumeRequest */
+export interface AssistantResumeRequest {
+  thread_id: string
+  approved: boolean
+  message: string
+  conversation_id?: number | null
+}
+
+/** 写操作人工确认卡片载荷（由后端 event: interrupt 下发） */
+export interface InterruptPayload {
+  thread_id: string
+  conversation_id?: number | null
+  action: string
+  title: string
+  summary: string
+  payload: {
+    leave_type?: string
+    leave_type_label?: string
+    start_date?: string
+    end_date?: string
+    days?: number
+    reason?: string | null
+  }
+}
+
 /** SSE 各事件回调集合，由页面层按需订阅 */
 export interface StreamCallbacks {
   onIntent?: (intent: string) => void
   onStatus?: (stage: string) => void
   onToken?: (content: string) => void
+  onInterrupt?: (interrupt: InterruptPayload) => void
   onSources?: (sources: SearchSourceItem[]) => void
   onDone?: (conversationId: number) => void
   onError?: (message: string) => void
@@ -126,6 +152,11 @@ function dispatchSseFrame(frame: string, callbacks: StreamCallbacks): void {
         callbacks.onToken?.(payload.content)
       }
       break
+    case 'interrupt':
+      if (typeof payload.thread_id === 'string') {
+        callbacks.onInterrupt?.(payload as unknown as InterruptPayload)
+      }
+      break
     case 'sources':
       if (Array.isArray(payload.sources)) {
         callbacks.onSources?.(payload.sources as SearchSourceItem[])
@@ -146,9 +177,10 @@ function dispatchSseFrame(frame: string, callbacks: StreamCallbacks): void {
   }
 }
 
-/** 基于 fetch + ReadableStream 消费 POST /api/v1/assistant/chat/stream */
-export async function streamAssistantChat(
-  payload: AssistantStreamRequest,
+/** 公共 POST SSE 流式消费器：统一处理 JWT 携带、开流前 401/错误拦截、中文防乱码解码与按帧分发 */
+async function consumeSseStream(
+  url: string,
+  payload: unknown,
   callbacks: StreamCallbacks,
   signal?: AbortSignal,
 ): Promise<void> {
@@ -161,7 +193,7 @@ export async function streamAssistantChat(
     headers.Authorization = `Bearer ${token}`
   }
 
-  const response = await fetch('/api/v1/assistant/chat/stream', {
+  const response = await fetch(url, {
     method: 'POST',
     headers,
     body: JSON.stringify(payload),
@@ -220,4 +252,32 @@ export async function streamAssistantChat(
   if (buffer.trim()) {
     dispatchSseFrame(buffer, callbacks)
   }
+}
+
+/** 消费 POST /api/v1/assistant/chat/stream 发起流式对话 */
+export function streamAssistantChat(
+  payload: AssistantStreamRequest,
+  callbacks: StreamCallbacks,
+  signal?: AbortSignal,
+): Promise<void> {
+  return consumeSseStream(
+    '/api/v1/assistant/chat/stream',
+    payload,
+    callbacks,
+    signal,
+  )
+}
+
+/** 消费 POST /api/v1/assistant/chat/resume 在人工确认后恢复挂起流 */
+export function resumeAssistantChat(
+  payload: AssistantResumeRequest,
+  callbacks: StreamCallbacks,
+  signal?: AbortSignal,
+): Promise<void> {
+  return consumeSseStream(
+    '/api/v1/assistant/chat/resume',
+    payload,
+    callbacks,
+    signal,
+  )
 }

@@ -5,7 +5,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.dependencies import get_current_user
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.agent import AssistantChatRequest, AssistantChatResponse
+from app.schemas.agent import (
+    AssistantChatRequest,
+    AssistantChatResponse,
+    AssistantResumeRequest,
+)
 from app.services.assistant_service import assistant_service
 
 router = APIRouter(prefix="/assistant", tags=["智能助手"])
@@ -40,6 +44,7 @@ async def chat_with_assistant_stream(
     - intent：{"intent": "knowledge|business|chat"}，路由结果
     - status：{"stage": "tool"}，工具执行中，前端可显示"查询中"
     - token：{"content": "..."}，模型逐字输出，前端按序拼接
+    - interrupt：{"thread_id": "...", "action": "...", "title": "...", "summary": "...", "payload": {...}}，写操作人工确认挂起
     - sources：{"sources": [...]}，知识库出处（有才发）
     - done：{"conversation_id": 1}，本轮结束，前端记住会话 ID 以便续聊
     - error：{"message": "..."}，中途异常
@@ -50,6 +55,26 @@ async def chat_with_assistant_stream(
     """
 
     stream = await assistant_service.stream_chat(current_user, data)
+
+    return StreamingResponse(
+        stream,
+        media_type="text/event-stream",
+        headers=SSE_HEADERS,
+    )
+
+
+@router.post("/chat/resume")
+async def resume_assistant_stream(
+    data: AssistantResumeRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """人工确认（HITL）后恢复挂起的智能助手流式输出（登录用户可用）。
+
+    开流前完成 thread_id 归属、conversation_id 归属与挂起状态存在性校验（均不通过返回 404），
+    校验通过后按相同 SSE 协议继续推送 token / sources / done。
+    """
+
+    stream = await assistant_service.resume_chat(current_user, data)
 
     return StreamingResponse(
         stream,

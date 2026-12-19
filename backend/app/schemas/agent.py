@@ -44,3 +44,28 @@ class AssistantChatResponse(BaseModel):
 
     # 知识库问答命中的片段，供前端展示出处；普通对话为空
     sources: list[SearchResultItem] = []
+
+
+class AssistantResumeRequest(BaseModel):
+    """人工确认（HITL）后恢复挂起图的请求契约。"""
+
+    thread_id: Annotated[
+        str, Field(min_length=1, max_length=128, description="挂起时后端返回的线程 ID")
+    ]
+
+    approved: Annotated[
+        bool, Field(description="用户是否确认执行写操作：True 确认提交，False 取消")
+    ]
+
+    message: Annotated[
+        str, Field(min_length=1, max_length=2000, description="本轮用户的原始提问（用于最终落库）")
+    ]
+
+    conversation_id: Annotated[
+        int | None,
+        Field(
+            default=None,
+            ge=1,
+            description="可选：所属会话 ID；新建会话时为 None",
+        ),
+    ] = None

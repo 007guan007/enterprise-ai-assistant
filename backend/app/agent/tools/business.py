@@ -1,14 +1,16 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import HTTPException
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
+from langgraph.types import interrupt
 
 from app.db.session import AsyncSessionFactory
 from app.models.leave_application import LeaveApplication
 from app.models.reimbursement_application import ReimbursementApplication
 from app.models.user import User
+from app.schemas.leave_application import LeaveApplicationCreate
 from app.services.leave_application_service import leave_application_service
 from app.services.leave_balance_service import leave_balance_service
 from app.services.reimbursement_service import reimbursement_service
@@ -156,9 +158,93 @@ async def query_reimbursements(
     return "你的报销记录：\n" + "\n".join(lines)
 
 
+@tool
+async def submit_leave_application(
+    leave_type: Annotated[
+        str,
+        "请假类型，必须是 annual(年假)、sick(病假)、personal(事假)、other(其他) 之一",
+    ],
+    start_date: Annotated[str, "请假开始日期，格式 YYYY-MM-DD"],
+    end_date: Annotated[str, "请假结束日期，格式 YYYY-MM-DD"],
+    state: Annotated[dict, InjectedState],
+    reason: Annotated[str | None, "请假事由，可选"] = None,
+) -> str:
+    """为当前登录员工提交请假申请（写操作，落库前会暂停等待用户本人确认）。
+
+    当用户明确要求“帮我请假 / 提交请假申请”时调用；
+    只能为当前登录用户本人提交，无法替他人提交。
+    """
+
+    if leave_type not in LEAVE_TYPE_LABELS:
+        return "请假类型无效，仅支持 annual（年假）、sick（病假）、personal（事假）、other（其他）。"
+
+    try:
+        parsed_start = date.fromisoformat(start_date)
+        parsed_end = date.fromisoformat(end_date)
+    except ValueError:
+        return "日期格式不正确，请提供 YYYY-MM-DD 格式的开始日期和结束日期。"
+
+    if parsed_end < parsed_start:
+        return "结束日期不能早于开始日期，请确认请假日期区间。"
+
+    days = (parsed_end - parsed_start).days + 1
+    leave_type_label = _label(LEAVE_TYPE_LABELS, leave_type)
+    clean_reason = reason.strip() if reason and reason.strip() else None
+
+    # Human-in-the-Loop：写库前通过 LangGraph interrupt() 暂停图执行，
+    # 由前端渲染确认卡片，等待用户明确点击“确认提交”或“取消”后再继续
+    decision = interrupt(
+        {
+            "action": "submit_leave_application",
+            "title": "请假申请确认",
+            "summary": f"申请 {leave_type_label}（{start_date} 至 {end_date}，共 {days} 天）",
+            "payload": {
+                "leave_type": leave_type,
+                "leave_type_label": leave_type_label,
+                "start_date": start_date,
+                "end_date": end_date,
+                "days": days,
+                "reason": clean_reason,
+            },
+        }
+    )
+
+    approved = (
+        bool(decision.get("approved"))
+        if isinstance(decision, dict)
+        else bool(decision)
+    )
+    if not approved:
+        return "用户已取消本次请假申请，未写入系统。"
+
+    # 身份由后端状态注入，复用现有 service（自带年假余额预校验与事务控制）
+    user_id = state["user_id"]
+    async with AsyncSessionFactory() as db:
+        try:
+            application = await leave_application_service.create_application(
+                db,
+                User(id=user_id),
+                LeaveApplicationCreate(
+                    leave_type=leave_type,
+                    start_date=parsed_start,
+                    end_date=parsed_end,
+                    reason=clean_reason,
+                ),
+            )
+        except HTTPException as exc:
+            return f"请假申请提交失败：{exc.detail}"
+
+    return (
+        f"请假申请已提交成功！单号：#{application.id}，"
+        f"类型：{leave_type_label}，日期：{start_date} 至 {end_date}（共 {application.days} 天），"
+        "当前状态：待审批。"
+    )
+
+
 # 业务工具按域组合成一个列表，供图构建时与知识库工具合并
 business_tools = [
     query_leave_balance,
     query_leave_applications,
     query_reimbursements,
+    submit_leave_application,
 ]
