@@ -103,12 +103,19 @@ async def get_document(
 )
 async def process_document(
     document_id: int,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_knowledge_admin),
 ):
-    """手动触发或重试文档处理（系统管理员 / 知识库管理员）"""
+    """手动触发或重试文档处理（系统管理员 / 知识库管理员）。
 
-    return await document_service.process_document(db, document_id)
+    与上传接口保持一致：立刻重置为 pending 并返回，实际解析与向量化放到后台执行，
+    前端通过 3 秒静默轮询自动刷新进度。
+    """
+
+    document = await document_service.mark_pending_for_retry(db, document_id)
+    background_tasks.add_task(_process_in_background, document.id)
+    return document
 
 
 @router.delete(

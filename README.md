@@ -66,7 +66,8 @@ flowchart LR
 | 模型服务 | DeepSeek (`deepseek-flash`) + 阿里云百炼 (`text-embedding-v1`) | OpenAI 兼容协议接入 |
 | 安全认证 | PyJWT + Argon2id (`argon2-cffi`) | 无明文密码、RBAC 角色权限、越权统一 404 |
 | 前端 | Vue3 + TypeScript + Element Plus | 前后端分离 Web 控制台与流式问答界面 |
-| 部署 | Docker Compose + Nginx | 前端多阶段构建、Nginx 反向代理与容器化编排 |
+| 缓存与限流 | Redis 7 (`redis.asyncio`) | Cache-Aside 鉴权/角色缓存、ZSet 滑动窗口限流（异常平滑降级） |
+| 部署 | Docker Compose + Nginx | 前端多阶段构建、Nginx 反向代理、Redis 与容器化编排 |
 | 测试 | pytest + httpx + anyio | 安全、Agent、切分单测与 Mock SSE 协议回归 |
 
 ---

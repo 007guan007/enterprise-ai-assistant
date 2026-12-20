@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import get_current_user
+from app.core.rate_limit import rate_limit_assistant
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.agent import (
@@ -25,7 +25,7 @@ SSE_HEADERS = {
 async def chat_with_assistant(
     data: AssistantChatRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(rate_limit_assistant),
 ):
     """通用智能助手：自动识别意图，走知识库问答或普通对话（登录用户可用）"""
 
@@ -36,7 +36,7 @@ async def chat_with_assistant(
 @router.post("/chat/stream")
 async def chat_with_assistant_stream(
     data: AssistantChatRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(rate_limit_assistant),
 ):
     """通用智能助手（流式）：以 SSE 逐字返回回答（登录用户可用）。
 
@@ -66,7 +66,7 @@ async def chat_with_assistant_stream(
 @router.post("/chat/resume")
 async def resume_assistant_stream(
     data: AssistantResumeRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(rate_limit_assistant),
 ):
     """人工确认（HITL）后恢复挂起的智能助手流式输出（登录用户可用）。
 

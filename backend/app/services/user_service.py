@@ -2,6 +2,7 @@ from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
+from app.core.redis import invalidate_user_auth_cache
 from app.core.security import hash_password
 from app.models.user import User
 from app.repositories.user_repository import user_repository
@@ -116,6 +117,9 @@ class UserService:
             await db.rollback()
             raise
 
+        # 先提交数据库再删缓存（Cache-Aside），禁用账号下一次请求立刻 401 生效
+        await invalidate_user_auth_cache(user.id)
+
         return user
 
     async def update_roles(
@@ -137,6 +141,9 @@ class UserService:
         except Exception:
             await db.rollback()
             raise
+
+        # 角色变更后主动删缓存，权限回收/升级无需等待 TTL 过期
+        await invalidate_user_auth_cache(user.id)
 
         # 关联是通过 SQL 直接改的，内存里的关系不会自动刷新，重新查回
         return await user_repository.get_by_id_with_roles(db, user.id)

@@ -46,6 +46,12 @@ class Settings(BaseSettings):
     MILVUS_DATABASE: str = "enterprise_ai_assistant"  # 项目专属库，与其他项目隔离
     MILVUS_COLLECTION: str = "eaa_knowledge_chunks"   # 项目前缀 eaa_，避免与其他项目重名
 
+    # Redis 缓存与限流配置（均有默认值；Docker Compose 中由环境变量覆盖为容器内地址）
+    REDIS_URL: str = "redis://localhost:6379/0"
+    AUTH_CACHE_TTL_SECONDS: int = 900
+    AI_RATE_LIMIT_REQUESTS: int = 20
+    AI_RATE_LIMIT_WINDOW_SECONDS: int = 60
+
     # 从项目根目录的 .env 加载配置；用绝对路径，避免依赖运行时的工作目录
     # extra="ignore" 表示忽略 .env 里没在类中声明的字段
     model_config = SettingsConfigDict(

@@ -282,7 +282,7 @@ async function handleProcessDoc(doc: DocumentItem): Promise<void> {
   processingDocId.value = doc.id
   try {
     await processDocumentApi(doc.id)
-    ElMessage.success(`文档「${doc.filename}」处理完成`)
+    ElMessage.success(`已提交「${doc.filename}」到后台重新解析与向量化...`)
     await fetchDocuments()
   } finally {
     processingDocId.value = null
@@ -451,7 +451,25 @@ onBeforeUnmount(() => {
             </el-table-column>
             <el-table-column prop="status" label="处理状态" width="110">
               <template #default="{ row }">
-                <el-tag :type="getStatusMeta(row.status).type" size="small">
+                <el-tooltip
+                  v-if="row.status === 'failed' && row.error_message"
+                  :content="row.error_message"
+                  placement="top"
+                  :show-after="150"
+                >
+                  <el-tag
+                    :type="getStatusMeta(row.status).type"
+                    size="small"
+                    style="cursor: help"
+                  >
+                    {{ getStatusMeta(row.status).label }}
+                  </el-tag>
+                </el-tooltip>
+                <el-tag
+                  v-else
+                  :type="getStatusMeta(row.status).type"
+                  size="small"
+                >
                   {{ getStatusMeta(row.status).label }}
                 </el-tag>
               </template>

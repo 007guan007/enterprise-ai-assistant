@@ -4,6 +4,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
+from app.core.redis import get_cached_user_auth, set_cached_user_auth
 from app.core.security import decode_access_token
 from app.db.session import get_db
 from app.models.user import User
@@ -48,8 +49,19 @@ async def get_current_user(
     except (TypeError, ValueError):
         raise _unauthorized("无效的登录凭证")
 
-    # 查询数据库中的真实用户，旧 Token 对应的用户不存在时拒绝访问
-    user = await user_repository.get_by_id(db, user_id)
+    # Cache-Aside 读路径：优先查 Redis 鉴权缓存（命中时 0 次 PostgreSQL 查询）
+    cached = await get_cached_user_auth(user_id)
+    if cached is not None:
+        if cached.get("status") != "active":
+            raise _unauthorized("用户已被禁用")
+        return User(
+            id=cached["id"],
+            username=cached["username"],
+            status=cached["status"],
+        )
+
+    # 缓存未命中或 Redis 不可用时回源查 PostgreSQL（一次带出角色，供顺手回填缓存）
+    user = await user_repository.get_by_id_with_roles(db, user_id)
     if user is None:
         raise _unauthorized("用户不存在")
 
@@ -57,7 +69,22 @@ async def get_current_user(
     if user.status != "active":
         raise _unauthorized("用户已被禁用")
 
+    # 回填 Redis 缓存（TTL 15 分钟；禁用或改角色时会由 user_service 主动删缓存）
+    role_codes = [role.role_code for role in user.roles]
+    await set_cached_user_auth(user.id, user.username, user.status, role_codes)
+
     return user
+
+
+async def _get_user_role_codes(db: AsyncSession, user_id: int) -> set[str]:
+    """获取当前用户角色编码集合：优先读 Redis 缓存，未命中则回源查库"""
+
+    cached = await get_cached_user_auth(user_id)
+    if cached is not None and isinstance(cached.get("role_codes"), list):
+        return set(cached["role_codes"])
+
+    roles = await user_repository.get_roles(db, user_id)
+    return {role.role_code for role in roles}
 
 
 # 允许管理知识库的角色编码：系统管理员和知识库管理员
@@ -73,10 +100,9 @@ async def require_knowledge_admin(
     知识库的查询对所有登录用户开放，只有增删改接口使用这个依赖。
     """
 
-    # 实时从数据库查角色，禁用/改角色后无需等 Token 过期即生效
-    roles = await user_repository.get_roles(db, current_user.id)
+    role_codes = await _get_user_role_codes(db, current_user.id)
 
-    if not any(role.role_code in KNOWLEDGE_MANAGER_ROLES for role in roles):
+    if not (role_codes & KNOWLEDGE_MANAGER_ROLES):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="无权限管理知识库",
@@ -94,9 +120,9 @@ async def require_system_admin(
     用于用户管理等只允许系统管理员操作的动作。
     """
 
-    roles = await user_repository.get_roles(db, current_user.id)
+    role_codes = await _get_user_role_codes(db, current_user.id)
 
-    if not any(role.role_code == "SYSTEM_ADMIN" for role in roles):
+    if "SYSTEM_ADMIN" not in role_codes:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="无权限执行该操作",
@@ -118,9 +144,9 @@ async def require_hr_or_admin(
     用于请假、报销的待审批列表和审批动作。
     """
 
-    roles = await user_repository.get_roles(db, current_user.id)
+    role_codes = await _get_user_role_codes(db, current_user.id)
 
-    if not any(role.role_code in HR_MANAGER_ROLES for role in roles):
+    if not (role_codes & HR_MANAGER_ROLES):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="无权限审批请假或报销申请",

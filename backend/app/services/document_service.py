@@ -83,6 +83,25 @@ class DocumentService:
 
         return document
 
+    async def mark_pending_for_retry(
+        self,
+        db: AsyncSession,
+        document_id: int,
+    ) -> Document:
+        """手动重试前将文档重置为 pending 并清空旧错误信息，供后台异步任务接管"""
+
+        document = await document_repository.get_by_id(db, document_id)
+        if document is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="文档不存在",
+            )
+
+        document.status = "pending"
+        document.error_message = None
+        await db.commit()
+        return document
+
     async def process_document(
         self,
         db: AsyncSession,
@@ -90,7 +109,7 @@ class DocumentService:
     ) -> Document:
         """解析文档 → 切分 → 向量化 → 写入 Milvus，并更新处理状态。
 
-        失败时把状态置为 failed 并抛异常，管理员可以通过重试接口再处理。
+        失败时把状态置为 failed 并记录 error_message，管理员可以通过重试接口再处理。
         """
 
         document = await document_repository.get_by_id(db, document_id)
@@ -100,21 +119,26 @@ class DocumentService:
                 detail="文档不存在",
             )
 
-        # 先标记为处理中并提交，前端轮询时能看到进度
+        # 先标记为处理中并清空旧错误，前端轮询时能看到进度
         document.status = "processing"
+        document.error_message = None
         await db.commit()
 
         try:
             # 幂等确保 Milvus 集合存在
             await asyncio.to_thread(ensure_collection)
 
-            # 解析和切分是本地 CPU / 磁盘操作，直接执行
+            # PDF 解析和切分属于同步 CPU / 磁盘操作，同样放线程池避免大文件阻塞事件循环
             file_path = UPLOAD_DIR / document.file_path
-            pages = load_document(file_path, document.file_type)
+            pages = await asyncio.to_thread(
+                load_document, file_path, document.file_type
+            )
             if not pages:
                 raise ValueError("文档中没有可用的文本内容")
 
-            chunks = split_document(pages, document.file_type)
+            chunks = await asyncio.to_thread(
+                split_document, pages, document.file_type
+            )
             if not chunks:
                 raise ValueError("文档切分后没有生成任何文本块")
 
@@ -136,9 +160,10 @@ class DocumentService:
                 vectors,
             )
 
-            # 全部成功，记录块数并置为成功状态
+            # 全部成功，记录块数、清空错误并置为成功状态
             document.status = "success"
             document.chunk_count = len(chunks)
+            document.error_message = None
             await db.commit()
 
             return document
@@ -147,8 +172,9 @@ class DocumentService:
             await db.rollback()
             logger.exception("处理文档 %s 失败", document_id)
 
-            # 记录失败状态，保留文档供管理员重试
+            # 记录失败状态与可读原因（截断至 500 字符），保留文档供管理员重试
             document.status = "failed"
+            document.error_message = (str(exc) or "文档处理失败")[:500]
             await db.commit()
 
             raise HTTPException(

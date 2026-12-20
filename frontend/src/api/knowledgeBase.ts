@@ -28,6 +28,7 @@ export interface DocumentItem {
   file_type: string
   status: 'pending' | 'processing' | 'success' | 'failed' | string
   chunk_count: number
+  error_message?: string | null
   created_at: string
 }
 
