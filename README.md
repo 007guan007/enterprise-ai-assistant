@@ -1,6 +1,6 @@
-# Enterprise AI Assistant
+# WorkPilot · 企业智能办公与知识协同平台
 
-基于 **FastAPI + LangChain + LangGraph + PostgreSQL + Milvus + Vue3** 的企业级智能知识库与业务助手系统。
+基于 **FastAPI + LangChain + LangGraph + PostgreSQL + Milvus + Redis + Vue3** 的企业智能办公与知识协同平台（Enterprise AI Assistant）。
 
 员工可通过统一的自然语言对话入口，同时查询企业制度文档（RAG 知识库问答，带来源引用）与个人实时业务数据（年假余额、请假记录、报销进度），并支持多轮上下文记忆、多工具并行协同与 SSE 逐字流式响应。
 
