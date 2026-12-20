@@ -4,7 +4,7 @@
 -- 说明：
 --   1. 所有插入均可重复执行，不会覆盖已有用户或业务数据。
 --   2. 密码使用 Argon2id 哈希，禁止明文存储。
---   3. 演示账号统一密码：Passw0rd@2026
+--   3. 演示账号统一密码：123456
 -- ============================================================
 
 BEGIN;
@@ -32,15 +32,15 @@ VALUES
 ON CONFLICT (role_code) DO NOTHING;
 
 -- ------------------------------------------------------------
--- 3. 用户（Argon2id 哈希，统一密码 Passw0rd@2026）
+-- 3. 用户（Argon2id 哈希，统一密码 123456）
 -- ------------------------------------------------------------
 INSERT INTO business.users (username, password_hash, status)
 VALUES
-    ('admin',    '$argon2id$v=19$m=65536,t=3,p=4$InC32Gw+CTDJq6cmeEwYxQ$2SS3XSOIiqcOGuq2i9WUZjNUhMmw6dMo1kfcpr/eD9s', 'active'),
-    ('kbadmin',  '$argon2id$v=19$m=65536,t=3,p=4$+wkW/jd7adnNe3E0rlOvNQ$bLRC+nEJlQH+xWp2wVFjqxFhqxFR+RjUPi6X5Zp4VWI', 'active'),
-    ('zhangsan', '$argon2id$v=19$m=65536,t=3,p=4$ULGS77uszjy7oWEuXbHpHA$Ga5KiRYeYER6W9lcrOfnaw/pyyO3Rce0ZY49w0MP+3I', 'active'),
-    ('wangwu',   '$argon2id$v=19$m=65536,t=3,p=4$WVr89bsHyAI1W+OjyvuL0w$/vGPvcpDEjdYPgZQFCuhedRrmF2toU4PtMG6k7+n+LQ', 'active'),
-    ('zhaoliu',  '$argon2id$v=19$m=65536,t=3,p=4$v6iQSkaAilLT3niPpLgPVA$qoRPry1dXv8t8erawPPFm7jAxmB+sphv+2AusJgjCsI', 'active')
+    ('admin',    '$argon2id$v=19$m=65536,t=3,p=4$i3cJY0vW4t6ExEBh//qpiQ$IUfbbXRcUSpocSrPidxmLz6X4+OJoJVHYEAt5OWlJzY', 'active'),
+    ('kbadmin',  '$argon2id$v=19$m=65536,t=3,p=4$MMdG1r9G1E/2Zy0Sq9Kt9w$cNowJ48voBpZsJ+MIYfJ3PSMHOpTDQqPMzU0t20HPoE', 'active'),
+    ('zhangsan', '$argon2id$v=19$m=65536,t=3,p=4$mPbEyTWpLT0dQYHfgEBkKQ$EX9oLZte2XdR7mk8u+qbJfwAwzt4aDRmT0X2gFWzHaw', 'active'),
+    ('wangwu',   '$argon2id$v=19$m=65536,t=3,p=4$7ySBmtUp6inpgH0iSAqtKw$SKKpl/jvmHOY/FzRNUiRkoB5ojKhBqLYSWcl2NOprGg', 'active'),
+    ('zhaoliu',  '$argon2id$v=19$m=65536,t=3,p=4$sKd01VrNecTtCL4jUXPNoA$Pt9kd2n7JQUXX2ILCETqDiKG+sk9rsUUoMdxgPqDfeQ', 'active')
 ON CONFLICT (username) DO NOTHING;
 
 -- ------------------------------------------------------------
